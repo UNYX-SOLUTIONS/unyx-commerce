@@ -1,0 +1,16 @@
+node_modules
+**/node_modules
+dist
+**/dist
+.turbo
+.git
+.github
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+coverage
+backups
+*.log

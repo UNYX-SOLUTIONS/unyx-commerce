@@ -1,0 +1,605 @@
+# UNYX Commerce
+## Documento maestro de producto, arquitectura y alcance
+
+**Versión:** 0.1 · Propuesta inicial para validación  
+**Fecha:** 20 de diciembre de 2026  
+**Propietario del producto:** UNYX SOLUTIONS S.A.S.  
+**Proyecto piloto:** Pao Barzallo  
+**Estado:** Diseño funcional y técnico; no implica implementación ni despliegue completados.
+
+---
+
+## 1. Visión del producto
+
+UNYX Commerce será una plataforma propia de administración de sitios web, comercio electrónico y reservas, desacoplada del diseño de cada frontend público. Permitirá que UNYX construya sitios personalizados en React o Next.js y que sus clientes gestionen contenidos y operaciones desde un panel sin editar código.
+
+La plataforma debe resolver cuatro necesidades:
+
+1. Administrar contenido visual y textual con libertad dentro de un diseño controlado.
+2. Comercializar productos digitales, físicos y servicios reservables.
+3. Gestionar pedidos, pagos, clientes, descargas y citas desde una única fuente de verdad.
+4. Reutilizar la infraestructura y los módulos en distintos clientes de UNYX, con aislamiento de datos y permisos.
+
+**Nombre provisional:** UNYX Commerce. El nombre comercial definitivo y el modelo de suscripción se validarán después.
+
+### 1.1 Principios no negociables
+
+- La web de cada cliente conserva su identidad, diseño y frontend.
+- El administrador no es un clon de WooCommerce ni de Elementor: es una interfaz propia.
+- Los cambios de contenido no requieren recompilar ni desplegar el frontend.
+- La edición no puede ejecutar código arbitrario ni comprometer el sitio.
+- Los datos de un cliente no son visibles para otro, ni por la interfaz ni por llamadas directas a la API.
+- Los importes, la disponibilidad y las confirmaciones se validan en el servidor.
+- Las funciones no implementadas deben permanecer desactivadas, nunca aparentar funcionar.
+- La plataforma progresará por fases; la prioridad del piloto es que el flujo real de venta y reserva funcione de extremo a extremo.
+
+## 2. Alcance y prioridades
+
+| Módulo | MVP / piloto | Evolución posterior |
+|---|---|---|
+| Núcleo multicliente | Empresas, sitios, dominios, usuarios, permisos, auditoría básica | Planes, cobro SaaS, aprovisionamiento automático |
+| CMS | Secciones editables, textos, imágenes, enlaces, orden, visibilidad, temas permitidos, borrador, publicación, historial | Constructor de plantillas, colaboración, programación editorial, multidioma |
+| Multimedia | Biblioteca por cliente, recorte, alt text, versiones, imágenes optimizadas | CDN avanzado, edición colaborativa, generación de recursos |
+| Catálogo | Productos digitales, servicios reservables, categorías, fichas y recomendaciones | Variantes, productos físicos, inventario, envío, paquetes |
+| Comercio | Carrito, checkout invitado, pedidos, precios, impuestos configurables, descuentos básicos | Cuenta cliente completa, devoluciones complejas, multimoneda |
+| Pagos | Adaptador para una pasarela aprobada, estados, confirmación verificada, registro de transacciones | Múltiples pasarelas simultáneas, conciliación avanzada |
+| Descargas | PDFs privados, autorización posterior al pago, caducidad y reenvío controlado | Biblioteca personal, licencias, membresías |
+| Booking | Calendarios, duración, disponibilidad, bloqueos, reserva, pago, avisos | Sincronización externa, varios recursos, reprogramación autoservicio |
+| Clientes | Directorio e historial de pedidos y citas | Segmentación, fidelización |
+| Notificaciones | Correos transaccionales, invitaciones y recordatorios básicos | WhatsApp, campañas, plantillas multicanal |
+| Reportes | Ventas, transacciones, pedidos, reservas y exportación | Embudos, conversión, métricas SaaS |
+| Integraciones | API, webhooks salientes y adaptadores | Kommo, n8n, ERP, facturación externa |
+
+Los productos físicos deben quedar contemplados en el modelo y no habilitarse en el piloto hasta que exista un flujo completo de inventario, entrega y devoluciones. El soporte de descuentos, temas y revisiones se limita inicialmente a reglas sencillas.
+
+## 3. Arquitectura propuesta
+
+### 3.1 Componentes
+
+| Componente | Elección inicial | Responsabilidad |
+|---|---|---|
+| Frontend público | React existente de Pao Barzallo; React/Next.js para futuros proyectos | Renderizar contenido y catálogo, carrito, checkout y agendamiento |
+| Panel UNYX Commerce | React + TypeScript | Administración de sitios y operaciones |
+| API | NestJS, monolito modular | Identidad, autorización, CMS, comercio, reservas, pagos e integraciones |
+| Persistencia | PostgreSQL + Prisma | Datos relacionales y transaccionales |
+| Objetos | MinIO o proveedor S3 compatible | Multimedia pública controlada y archivos privados |
+| Trabajos asíncronos | Redis + cola de trabajos | Correos, recordatorios, eventos, vencimientos y reintentos |
+| Proxy | Traefik existente si está disponible | TLS, enrutamiento por dominio |
+| Despliegue | Docker Compose inicialmente | Servicios reproducibles, redes y volúmenes |
+
+Alternativas abiertas: adoptar un motor de comercio de código abierto, sustituir el almacenamiento S3, elegir un proveedor de correo. Antes de implementar el motor comercial, evaluar mediante una prueba pequeña si una base existente reduce el esfuerzo sin limitar los servicios reservables ni el CMS propio. Si se adopta una, revisar licencia, mantenibilidad y compatibilidad en ese momento.
+
+### 3.2 Diagrama lógico
+
+```mermaid
+flowchart TD
+  PUB[Frontend público de cada cliente] -->|HTTPS API pública| API[UNYX Core API]
+  ADMIN[Panel UNYX Commerce] -->|HTTPS API autenticada| API
+  API --> IAM[Identidad y tenancy]
+  API --> CMS[CMS y catálogo]
+  API --> COM[Carrito, pedidos y pagos]
+  API --> BOOK[Reservas]
+  IAM --> DB[(PostgreSQL)]
+  CMS --> DB
+  CMS --> OBJ[(Almacenamiento S3)]
+  COM --> DB
+  BOOK --> DB
+  COM --> PAY[Pasarela externa]
+  PAY -->|Webhook verificado| COM
+  COM --> Q[Cola de eventos y trabajos]
+  BOOK --> Q
+  Q --> WORKER[Worker]
+  WORKER --> MAIL[Proveedor de correo]
+  WORKER --> DB
+  WORKER --> EXT[Integraciones futuras]
+```
+
+### 3.3 Dominios e infraestructura
+
+Propuesta no vinculante:
+- `commerce.unyxsolutions.com`: administrador central.
+- `api-commerce.unyxsolutions.com`: API central.
+- `paobarzallo.com`: sitio público a confirmar (la demo actual está en pbarzallo.unyxsolutions.com).
+- `media-commerce.unyxsolutions.com`: recursos públicos optimizados, si hace falta un host propio.
+
+En Docker se proponen servicios `admin`, `api`, `worker`, `postgres`, `redis`, `object-storage` y un job de respaldo. El proxy existente se reutilizará; no se abrirán puertos públicos de base de datos, Redis o administración del almacenamiento. Los nombres, redes y recursos se ajustarán al VPS real. Separar ambientes de desarrollo, staging y producción.
+
+### 3.4 Organización del repositorio
+
+```text
+unyx-commerce/
+  apps/
+    admin/
+    api/
+    worker/
+  packages/
+    contracts/       # tipos y validaciones compartidas
+    storefront-sdk/  # cliente público tipado
+    ui/              # componentes propios del administrador
+  infra/
+    docker/
+    migrations/
+    backups/
+  docs/
+    architecture/
+    api/
+    operations/
+  tests/
+  docker-compose.yml
+  .env.example
+```
+
+No guardar secretos ni credenciales reales en Git. El frontend de Pao puede seguir en su repositorio actual e integrar el SDK.
+
+## 4. Multicliente y permisos
+
+### 4.1 Modelo organizativo
+
+- **Tenant:** empresa o cliente con datos aislados.
+- **Site:** sitio web perteneciente a un tenant; admite más de un sitio futuro.
+- **Domain:** dominio verificado y asociado a un site.
+- **Membership:** vínculo de usuario con tenant y rol; una persona puede operar varios sitios autorizados.
+- **Store:** configuración comercial del sitio; en el MVP se asume una tienda y moneda por sitio.
+
+Cada recurso comercial y de contenido se asocia a su tenant/site/store pertinente. Resolver el sitio público mediante dominio registrado o un identificador público validado. En administración, obtener el tenant desde la identidad y membresía del operador; no confiar en un tenant_id enviado por el navegador.
+
+### 4.2 Roles iniciales
+
+| Acción | Superadmin UNYX | Admin cliente | Editor CMS | Operador comercial | Gestor reservas |
+|---|---|---|---|---|---|
+| Crear y configurar tenants | Sí | No | No | No | No |
+| Gestionar usuarios del cliente | Acceso autorizado | Sí | No | No | No |
+| Editar contenido y multimedia | Acceso autorizado | Sí | Sí | No | No |
+| Publicar contenido | Acceso autorizado | Sí | Según permiso | No | No |
+| Gestionar catálogo y precios | Acceso autorizado | Sí | No | Sí | No |
+| Consultar pedidos y clientes | Acceso autorizado | Sí | No | Sí | Solo datos mínimos de cita |
+| Configurar pagos y secretos | Acceso restringido | Permiso explícito | No | No | No |
+| Gestionar disponibilidad y citas | Acceso autorizado | Sí | No | Según permiso | Sí |
+| Autorizar reembolsos | Permiso explícito | Permiso explícito | No | Según permiso | No |
+| Reportes | Acceso autorizado | Sí | No | Sí | Solo reservas |
+
+El acceso de soporte UNYX debe estar auditado y mostrar claramente el cliente activo; evitar la navegación global de datos personales por defecto. Aplicar autorización por recurso, no solo por ruta. Probar aislamiento con al menos dos tenants. Considerar RLS de PostgreSQL como defensa adicional, con pruebas de contexto y conexiones; no sustituye la autorización de la API.
+
+## 5. Diseño del panel administrativo
+
+Interfaz visual propia UNYX: navegación lateral, encabezado con sitio activo, búsqueda, estados claros y diseño responsive. Cada tabla deberá contar con estados de carga, vacío, error, confirmación de acciones destructivas y paginación cuando proceda.
+
+| Ventana | Contenido y acciones principales |
+|---|---|
+| Acceso | Inicio de sesión, recuperación, gestión de sesión y MFA para roles sensibles |
+| Selector de empresa/sitio | Cambiar contexto autorizado sin mezclar datos |
+| Dashboard | Pedidos, ventas netas y brutas definidas, pagos pendientes, próximas citas, atajos |
+| Páginas | Listar, crear desde plantilla aprobada, editar, previsualizar, publicar, restaurar |
+| Editor de página | Árbol de secciones, panel de propiedades y vista previa real |
+| Identidad visual | Paleta, tipografías permitidas, logo, estilos de botones y espaciado |
+| Multimedia | Subir, buscar, reemplazar, recortar, añadir alt text, consultar referencias |
+| Menús | Etiquetas, enlaces internos/externos, orden y visibilidad |
+| Catálogo | Listado, filtros por estado/tipo/categoría, editar y archivar |
+| Ficha de producto | Campos comerciales, galería, contenido de detalle, recomendaciones y disponibilidad |
+| Categorías | Nombre, slug, orden, visibilidad y portada |
+| Pedidos | Buscar, filtrar, ver líneas, importes, estados e historial |
+| Detalle de pedido | Datos de contacto, transacciones, permisos de descarga, notas y acciones autorizadas |
+| Pagos | Estado y referencia externa, eventos verificados, reembolsos y errores |
+| Clientes | Datos mínimos, consentimiento cuando corresponda, historial y exportación autorizada |
+| Calendario | Vistas día/semana/mes, citas, disponibilidad, bloqueos y feriados |
+| Configuración de servicios | Duración, recurso, pausas, capacidad, precio y reglas de reserva |
+| Cupones | Código, tipo, importe, vigencia, límites y restricciones |
+| Notificaciones | Plantillas, remitente, estado de envío, reenvío y pruebas |
+| Reportes | Periodos, moneda, ventas por servicio/producto, reservas y exportación |
+| Integraciones | Pasarela, correo y webhooks, secretos enmascarados, estado de conexión |
+| Configuración | Datos comerciales, zona horaria, moneda, políticas, dominios y SEO |
+| Usuarios y auditoría | Membresías, permisos, actividad y cambios relevantes |
+
+## 6. CMS: editor visual basado en componentes
+
+### 6.1 Experiencia del editor
+
+Tres zonas en escritorio:
+1. Árbol de páginas y bloques: seleccionar, duplicar cuando la plantilla lo permita, reordenar y ocultar.
+2. Vista previa: mostrar el frontend real con un modo de previsualización privado, también en resoluciones móvil y tablet.
+3. Inspector de propiedades: campos tipados con previsualización inmediata, guardar borrador y publicar.
+
+El administrador puede cambiar contenido y propiedades visuales permitidas sin reconstruir la interfaz. No se permitirá pegar HTML/JS/CSS arbitrario. Nuevos tipos de bloques requieren incorporarse al registro de componentes por UNYX.
+
+### 6.2 Registro inicial de bloques
+
+| Bloque | Campos editables |
+|---|---|
+| Header/navegación | Logo, enlaces, orden, visibilidad, iconos autorizados |
+| Hero | Imagen escritorio/móvil, encuadre, alt, título/logo, texto, CTA, destino, fondo y degradado dentro de límites |
+| Sobre mí | Título, texto enriquecido seguro, galería, sello, CTA |
+| Cinta de marca | Frases, separadores, color y animación permitida |
+| Asesorías destacadas | Referencias a servicios, orden, textos introductorios, CTA |
+| Pasos | Etiquetas y textos de pasos, estilo autorizado |
+| Shop destacado | Referencias a productos, orden, texto y CTA |
+| Galería | Imágenes, leyendas, diseño permitido, carrusel opcional |
+| Newsletter/contacto | Texto, campos configurados, destino de envío y estado |
+| FAQ | Preguntas y respuestas si el sitio decide habilitarlo |
+| Footer | Redes, contacto, enlaces legales, crédito UNYX y texto |
+
+Los bloques son una estructura reusable, no una obligación de agregar secciones nuevas a la página existente.
+
+### 6.3 Contrato de contenido ilustrativo
+
+```json
+{
+  "type": "hero",
+  "schemaVersion": 1,
+  "enabled": true,
+  "props": {
+    "headline": "Pao Barzallo.",
+    "description": "La experiencia te acompaña en esta nueva aventura.",
+    "desktopImageId": "media-id",
+    "mobileImageId": "media-id",
+    "focalPoint": {"x": 0.40, "y": 0.45},
+    "theme": "brand-dark",
+    "cta": {
+      "label": "Agenda ya",
+      "target": {"type": "section", "sectionKey": "asesorias"}
+    }
+  }
+}
+```
+
+Los IDs son ejemplos. Validar el esquema y relaciones antes de guardar/publicar; validar destinos internos y URLs externas permitidas. Los tokens de diseño controlan tipografía, tamaños responsivos, contraste, colores, bordes y animaciones. El frontend debe soportar versiones de esquema compatibles.
+
+### 6.4 Ciclo editorial
+
+```mermaid
+flowchart LR
+  A[Borrador] --> B[Validación y vista previa]
+  B -->|Corregir| A
+  B -->|Publicar| C[Revisión publicada]
+  C --> D[Frontend actualizado]
+  C --> E[Historial inmutable]
+  E -->|Restaurar creando nueva revisión| A
+```
+
+Publicar de forma atómica; el público solo recibe revisiones publicadas. La vista previa utiliza autorización temporal y no se indexa. Invalidar caché por site/revisión tras publicar. Si la API falla, el frontend puede servir la última revisión válida compatible, nunca un borrador. Para evitar configuraciones rotas, detectar referencias a imágenes, productos, enlaces o bloques inexistentes.
+
+## 7. Catálogo y modelo comercial
+
+Tipos:
+- **DIGITAL:** producto entregado por descarga.
+- **BOOKABLE_SERVICE:** servicio que requiere seleccionar un horario.
+- **SERVICE:** servicio sin calendario, previsto para evolución.
+- **PHYSICAL:** producto físico, previsto y desactivado en el piloto.
+
+Campos del producto: ID, tenant/store, SKU, slug, tipo, nombre, descripciones corta y larga, estado, categoría, galería, precio, moneda, impuestos configurables, SEO, contenido de ficha, referencias de servicios/archivos y productos recomendados.
+
+Reglas:
+- Los precios se almacenan en unidades monetarias menores (centavos en USD), no en floats.
+- Un producto puede estar borrador, disponible, próximamente, no disponible o archivado. Solo un producto publicado y comercialmente habilitado se puede comprar/reservar.
+- Los estados visibles no sustituyen la comprobación de precio y disponibilidad en la API.
+- SKU y slug únicos en su ámbito; archivar antes que eliminar productos con historial.
+- Un pedido conserva snapshots de producto, precio, impuesto, descuento, moneda y totales. Editar un catálogo no modifica órdenes antiguas.
+- Separar imágenes públicas de archivos vendidos privados.
+
+### 7.1 Productos iniciales del piloto
+
+Precios demostrativos ya usados en el diseño, pendientes de confirmación comercial.
+
+| SKU sugerido | Producto | Tipo | Precio USD | Duración |
+|---|---|---|---:|---|
+| GUIDE-NYC | New York Travel Guide | Digital | 24,00 | — |
+| GUIDE-EURO | Eurotrip Travel Guide | Digital | 24,00 | — |
+| GUIDE-PAN | Panamá Travel Guide | Digital | 24,00 | — |
+| ADV-BIZ | Impulsa tu negocio | Reservable | 85,00 | 60 min |
+| ADV-BRAND | Estrategia de marca personal | Reservable | 65,00 | 45 min |
+| VISA-USA | Visa Estados Unidos | Reservable | Pendiente | Pendiente |
+| VISA-SCH | Visa Schengen | Reservable | Pendiente | Pendiente |
+| VISA-CAN | Visa Canadá | Reservable | Pendiente | Pendiente |
+| VISA-MEX | Visa México | Reservable | Pendiente | Pendiente |
+
+Las visas no deben permitir cobros reales hasta confirmar precios, duración, disponibilidad y condiciones. Travel Essentials y Everyday Lifestyle pueden conservarse como futuras categorías sin exposición comercial habilitada.
+
+### 7.2 Recomendaciones configurables
+
+| Ficha | Sugerencias |
+|---|---|
+| New York | Visa Estados Unidos |
+| Eurotrip | Visa Schengen |
+| Panamá | Visa Estados Unidos y Visa Schengen, como sugerencias para futuros viajes |
+
+Las tarjetas de recomendaciones no muestran precios y enlazan al servicio correspondiente en Shop → Visas. La relación se administra por ID y orden, no por nombres de destino en código.
+
+## 8. Flujos de comercio, pago y descargas
+
+### 8.1 Compra de guía
+
+1. Cliente ve catálogo publicado y selecciona una guía.
+2. El carrito contiene IDs de producto y cantidades; el servidor recalcula importes y descuentos.
+3. Checkout solicita los datos necesarios de contacto/facturación y aceptación de términos aplicables.
+4. Se crea pedido con snapshot económico y estado pendiente.
+5. El backend inicia una transacción contra la pasarela autorizada.
+6. La confirmación se valida mediante notificación autenticada y, cuando corresponda, consulta servidor a servidor; no se confía en el retorno del navegador.
+7. Se compara monto, moneda, referencia de pedido e identidad de la transacción.
+8. Evento idempotente: el pago se acepta una sola vez, se crean permisos de descarga y se encola el correo.
+9. Cliente recibe confirmación y enlace seguro al archivo. Un error de correo no anula un pago aprobado; queda registrado y permite reintento autorizado.
+10. Administrador puede consultar pedido, transacción, intentos de correo y descargas.
+
+```mermaid
+flowchart TD
+  A[Guía seleccionada] --> B[Carrito validado]
+  B --> C[Checkout y pedido pendiente]
+  C --> D[Pasarela]
+  D --> E{Confirmación verificada}
+  E -->|Pendiente| F[Esperar y consultar]
+  F --> E
+  E -->|Rechazado| G[Informar y permitir reintento]
+  E -->|Aprobado| H[Registrar pago una sola vez]
+  H --> I[Crear acceso al PDF]
+  I --> J[Correo y descarga segura]
+```
+
+### 8.2 Estados independientes
+
+| Entidad | Estados propuestos |
+|---|---|
+| Pedido | PENDING_PAYMENT, PAID, FULFILLED, CANCELLED, PARTIALLY_REFUNDED, REFUNDED |
+| Transacción | CREATED, PENDING, APPROVED, FAILED, CANCELLED, REFUNDED, PARTIALLY_REFUNDED |
+| Entrega digital | PENDING, GRANTED, REVOKED, EXPIRED |
+| Correo | QUEUED, SENT, FAILED; registrar aceptado por proveedor sin confundir con entrega garantizada |
+
+En el MVP se admite un pago aprobado completo por pedido; reintentos generan transacciones separadas. La cancelación de un pedido pagado se tramita mediante el flujo de reembolso, no editando un campo libremente. Una transición permitida debe respetar el estado anterior y dejar evidencia. Conciliar pagos tardíos, discrepancias y eventos fuera de orden.
+
+### 8.3 Entrega digital
+
+- Bucket/objetos privados para los PDFs comerciales.
+- Permiso de acceso por línea de pedido y archivo/version.
+- Enlace opaco o firmado de corta duración, con redención autenticada por token de pedido o cuenta, según política.
+- Límites y vigencia configurables; proteger tokens, registrar intentos y aplicar límites de abuso.
+- Definir si el comprador recibe nuevas versiones de la guía o únicamente la versión comprada; política pendiente.
+- No ofrecer una URL pública directa al PDF.
+- Reembolso y revocación según condiciones aprobadas y derechos aplicables.
+
+### 8.4 Pasarela y facturación
+
+Adaptador interno: crear sesión/intento, verificar notificación, consultar estado, reembolsar si está soportado. La pasarela concreta no se determina en este documento. Usar modalidad de pago alojada o tokenizada provista por el operador; no almacenar datos completos de tarjeta ni CVV. Mantener secretos separados por ambiente y cliente.
+
+Los correos de pedido no son comprobantes tributarios por sí mismos. Facturación, impuestos y condiciones de devolución requieren validación comercial, contable y contractual antes de producción. No establecer una tasa de impuesto universal en código.
+
+## 9. Reservas y asesorías
+
+### 9.1 Modelo
+
+- Cada servicio tiene duración, precio, modalidad, calendario/recurso, buffers antes/después, anticipación mínima, ventana máxima, capacidad y zona horaria.
+- Disponibilidad semanal más excepciones y bloqueos.
+- Piloto: un recurso principal de atención, sesiones virtuales, zona America/Guayaquil; evitar que Paola tenga dos servicios reservados a la vez.
+- Mostrar fechas/horas claramente con zona indicada. Guardar instantes en UTC y la zona del calendario.
+- Reserva temporal con caducidad configurable (propuesta: 15 min, a validar con los tiempos de la pasarela).
+- Impedir solapamientos por recurso con control transaccional en base de datos; no depender solo de Redis o de la interfaz.
+
+### 9.2 Flujo
+
+```mermaid
+flowchart TD
+  A[Elegir asesoría] --> B[Consultar horarios libres]
+  B --> C[Seleccionar fecha y hora]
+  C --> D[Servidor bloquea horario temporalmente]
+  D --> E[Completar datos y pagar]
+  E --> F{Pago verificado dentro de ventana}
+  F -->|Sí| G[Confirmar reserva]
+  F -->|No| H[Expirar o cancelar bloqueo]
+  G --> I[Correo y datos de conexión]
+  I --> J[Recordatorio y sesión]
+  H --> K[Elegir otro horario]
+```
+
+Si el pago se confirma después de expirar el bloqueo, no confirmar automáticamente un horario reasignado. Registrar caso de conciliación y ofrecer recuperación o devolución según procedimiento aprobado. Confirmar la reserva y registrar el pago de forma consistente, con eventos posteriores reintentables.
+
+Estados: HELD, PENDING_PAYMENT, CONFIRMED, COMPLETED, CANCELLED, EXPIRED, NO_SHOW. Los cambios de horario deben conservar historial y comprobar disponibilidad de forma atómica.
+
+Para el MVP, el administrador puede registrar un enlace de videollamada y enviarlo al cliente confirmado; generación automática mediante Google Meet u otro proveedor queda como integración posterior. No exponer enlaces de sesión a clientes ajenos.
+
+Las reglas de reagendamiento, cancelación, no-show y devoluciones están pendientes de aprobación. El texto de visas preservará el aviso de que la asesoría no garantiza aprobación.
+
+### 9.3 Carrito de servicios
+
+Decisión propuesta para simplificar el MVP: checkout de asesorías separado del carrito de guías, aunque ambos generen pedidos con el mismo motor. Evitar compras mixtas hasta definir la reserva simultánea de horarios, vencimientos y pagos parciales. No duplicar el catálogo ni crear un checkout comercial completamente independiente.
+
+## 10. Modelo de datos de referencia
+
+Este es un modelo lógico para diseñar la primera migración, no un esquema definitivo de producción.
+
+| Entidad | Campos y relaciones esenciales |
+|---|---|
+| Tenant | id, name, status, settings |
+| Site | id, tenant_id, name, slug, locale, timezone, theme_id |
+| Domain | site_id, hostname, verified_at, status |
+| User | id, email, auth identity, status |
+| Membership / Role / Permission | user_id, tenant_id, role, permissions |
+| Theme | site_id, tokens, revision |
+| Page | site_id, slug, title, published_revision_id |
+| PageRevision | page_id, version, schema_version, blocks_json, author, timestamps |
+| Menu | site_id, items, revision |
+| MediaAsset | tenant_id, site_id, object_key, mime, dimensions, alt, access_type, checksum |
+| Store | site_id, currency, locale, timezone, commercial_settings |
+| Category | store_id, parent_id, slug, name, display_order |
+| Product | store_id, sku, slug, type, state, current_price_minor, currency, data |
+| ProductCategory | product_id, category_id |
+| ProductRecommendation | product_id, recommended_product_id, position |
+| DigitalFile | product_id, object_key, version, checksum, status |
+| Customer | tenant_id, contact, preferences, privacy metadata |
+| Cart / CartLine | store_id, session_id, product_id, quantity, expiry |
+| Coupon / CouponRedemption | store_id, code, rules, order_id, limits |
+| Order / OrderLine | store_id, customer_id, monetary snapshots, state, tax, totals |
+| PaymentAttempt | order_id, provider, external_ref, amount_minor, currency, state |
+| PaymentEvent | provider/account, event_id, verified_at, event hash, processing state |
+| Refund | payment_id, amount_minor, reason, provider_ref, state |
+| DownloadGrant | order_line_id, digital_file_id, token_hash, expiry, limits, state |
+| DownloadEvent | grant_id, timestamp, result |
+| Resource | store_id, name, timezone, capacity |
+| ServiceConfig | product_id, resource_id, duration, buffers, booking rules |
+| AvailabilityRule / Exception | resource_id, local schedule, date range |
+| Booking | resource_id, service_id, order_line_id, start/end, buffer, state, expires_at |
+| Notification | tenant_id, type, reference, status, retries, timestamps |
+| Integration | tenant_id, provider, non-secret config, secret reference |
+| OutboxEvent | tenant_id, type, aggregate_id, payload, processing state |
+| AuditLog | tenant_id, actor_id, action, resource, timestamp, sanitized details |
+
+Usar claves foráneas y restricciones únicas contemplando el ámbito de los datos. Un identificador válido de otro tenant no debe permitir su lectura ni su asociación. Para capacidad uno, diseñar una restricción de exclusión sobre intervalos de reservas activas o mecanismo transaccional equivalente; probar concurrencia real. Mantener contabilidad de eventos e importes sin exponer secretos o PII innecesaria en logs.
+
+## 11. Contratos API y frontends
+
+Propuesta inicial: REST versionada, documentación OpenAPI generada y contratos tipados compartidos. Los siguientes paths son ejemplos; no se asume que existan.
+
+| Método y ruta lógica | Uso |
+|---|---|
+| GET /v1/storefront/site | Configuración pública y tema |
+| GET /v1/storefront/pages/:slug | Revisión publicada de página |
+| GET /v1/storefront/products | Catálogo y filtros |
+| GET /v1/storefront/products/:slug | Detalle y recomendaciones |
+| POST /v1/storefront/carts | Crear sesión de carrito |
+| POST /v1/storefront/carts/:id/items | Añadir/actualizar productos con validación |
+| POST /v1/storefront/checkout | Crear pedido validado |
+| GET /v1/storefront/orders/:publicRef | Estado autorizado para comprador |
+| GET /v1/storefront/services/:id/availability | Horarios libres |
+| POST /v1/storefront/bookings/holds | Bloqueo temporal validado |
+| POST /v1/storefront/payments/:orderRef/start | Iniciar pago autorizado |
+| POST /v1/webhooks/payments/:provider | Recibir y verificar eventos de pago |
+| GET /v1/downloads/:token | Redimir permiso de descarga |
+| GET/POST/PATCH /v1/admin/pages | Administración y borradores |
+| POST /v1/admin/pages/:id/publish | Publicación explícita |
+| GET/POST/PATCH /v1/admin/products | Administración del catálogo |
+| GET /v1/admin/orders | Pedidos y filtros autorizados |
+| GET/POST /v1/admin/bookings | Consultar/gestionar reservas |
+
+Las rutas del storefront no incluyen importes internos, secretos ni datos de otros clientes. Los endpoints de pedido, carrito, reserva, descarga y pago exigen prueba de pertenencia a la sesión/comprador; no son de acceso público irrestricto. Rate limits en autenticación, checkout, disponibilidad, búsqueda y descargas. Mutaciones sensibles con idempotencia, validaciones y mensajes de error no reveladores.
+
+Eventos internos sugeridos: page.published, product.updated, order.created, payment.approved, order.fulfilled, booking.confirmed, booking.cancelled, download.granted. Usar patrón outbox para publicación posterior al commit, reintentos y consumidores idempotentes. Webhooks externos autenticados y con registros de entrega.
+
+## 12. Seguridad, operación y datos
+
+Requisitos a implementar y verificar, no controles ya existentes:
+- TLS, sesiones seguras, MFA para administradores sensibles, revocación, recuperación de cuenta.
+- Autorización declarativa y por objeto en todas las acciones; pruebas negativas entre tenants.
+- Protección contra inyección, XSS, CSRF cuando aplique, fuerza bruta y abuso de subida de archivos.
+- Validar MIME real, extensión, tamaño y destino de archivos; generar nombres no controlados por usuario. Limitar procesamiento de imágenes y URLs remotas.
+- Secretos únicamente en infraestructura/gestor de secretos y referencias; no incluirlos en respuestas, logs ni archivos públicos.
+- Limitar datos de clientes; política de retención y eliminación/exportación a definir con responsables. No recolectar documentos migratorios o pasaportes en el MVP.
+- Backups automatizados cifrados y externos al VPS del mismo entorno; incluir PostgreSQL y objetos, probar restauración antes de producción.
+- Metas preliminares de recuperación para validar: RPO 24 h y RTO 8 h; evaluar mayor frecuencia para órdenes/pagos según riesgo.
+- Observabilidad: logs estructurados sin PII innecesaria, métricas de API, cola, pagos, correos, estado del almacenamiento y disponibilidad.
+- CI: lint, typecheck, unitarias, integraciones, migraciones, pruebas E2E y revisión de dependencias. Despliegues con rollback compatible con migraciones.
+- No aceptar pagos reales en staging. Separar datos de prueba, credenciales y dominios.
+- Antes de producción, revisión de seguridad y cumplimiento por responsables; adaptar textos legales aprobados al flujo efectivo si corresponde.
+
+## 13. Integración de Pao Barzallo sin rediseño
+
+1. Inventariar las secciones, componentes y rutas React actuales, estado del checkout, reservas y datos estáticos.
+2. Crear tenant piloto y site de Pao. Importar contenido y recursos aprobados de manera controlada.
+3. Crear adaptador de bloques usando componentes ya diseñados. Preservar identidad: vino, crema, amarillo mantequilla ajustado y tipografías existentes; importar colores reales del proyecto, no reemplazarlos por aproximaciones.
+4. Mantener orden Inicio / Sobre mí / Asesorías / Shop / Contacto; preservar fotografías, responsive, animaciones y textos aprobados.
+5. Hero Agenda ya → asesorías de landing. Tarjeta de visas Ver opciones → Shop con filtro Visas activo; no redirigir a asesorías desde Shop.
+6. Shop actualizado por categoría sin remonte del encabezado; catálogo y precios desde API.
+7. Migrar fichas, galerías y relaciones de recomendaciones de cada guía.
+8. Conectar carrito de guías, pagos y descargas en staging; después calendario y reservas.
+9. Comparar capturas desktop/móvil antes/después y realizar pruebas E2E. Mantener fallback controlado durante transición hasta validar contenido publicado; no usar precios de fallback para transacciones.
+10. Capacitar a Paola y personal autorizado; publicar tras checklist de lanzamiento, confirmación de precios y pasarela.
+
+No eliminar ni sustituir la implementación actual antes de verificar el reemplazo funcional. La API pública debe respetar las rutas existentes del frontend.
+
+## 14. Backlog y orden de construcción
+
+| ID | Entrega | Dependencia | Criterio de aceptación | Prioridad |
+|---|---|---|---|---|
+| UC-01 | Inventario del frontend piloto y arquitectura registrada | — | Rutas, componentes, datos y riesgos documentados | P0 |
+| UC-02 | Monorepo, Docker de desarrollo, CI y PostgreSQL | UC-01 | Arranque reproducible, migración inicial y healthchecks | P0 |
+| UC-03 | Tenants, usuarios, membresías y autorización | UC-02 | Dos clientes aislados, accesos denegados registrados | P0 |
+| UC-04 | Biblioteca de imágenes/archivos y permisos | UC-03 | Subida válida, lectura pública/privada correcta, alt y recorte | P0 |
+| UC-05 | CMS y registro de bloques, borradores y publicación | UC-03/04 | Editor Hero refleja cambios y publica solo a su sitio | P0 |
+| UC-06 | SDK y conexión CMS con React piloto | UC-05 | Sitio actualizado sin nuevo build, diseño preservado | P0 |
+| UC-07 | Catálogo y categorías | UC-03/04 | Alta/edición/archivo, precios tipados y relaciones | P0 |
+| UC-08 | Catálogo dinámico y recomendaciones en piloto | UC-06/07 | Filtros estables, guías y visas con navegación correcta | P0 |
+| UC-09 | Carrito, checkout, clientes, pedidos | UC-07 | Totales calculados en servidor y snapshots correctos | P0 |
+| UC-10 | Pago sandbox con adaptador | UC-09 y proveedor elegido | Pago válido, rechazo, duplicado y monto incorrecto probados | P0 |
+| UC-11 | PDFs privados, permisos y correo | UC-04/10 | Compra aprobada entrega enlace; no pagados no descargan | P0 |
+| UC-12 | Calendario y configuración de servicios | UC-07 | Horarios y excepciones calculados correctamente | P0 |
+| UC-13 | Bloqueo, confirmación y correo de reserva | UC-10/12 | Sin doble agenda y manejo de pago tardío | P0 |
+| UC-14 | Pedidos, clientes, reservas y reportes | UC-09/11/13 | Operación administrativa y exportaciones autorizadas | P0 |
+| UC-15 | Auditoría, respaldo y restauración, revisión operativa | Transversal | Restauración probada, logs, alertas y manual | P0 |
+| UC-16 | Cupón básico y SEO editable | UC-05/09 | Cupón válido/inválido, metadatos publicados | P1 |
+| UC-17 | UAT y producción piloto | UC-01 a UC-16 según alcance | Aprobación de cliente, pruebas, pasarela productiva | P0 |
+| UC-18 | Mejoras multicliente y plan de segunda tienda | UC-17 | Alta de cliente sin cambios en Core | P1 |
+| UC-19 | Kommo/n8n, productos físicos, automatización SaaS | UC-17 | Alcances definidos por módulo | P2 |
+
+P0 = indispensable para piloto productivo; P1 = siguiente incremento (si no se acuerda incluir antes); P2 = evolución. La auditoría y seguridad comienzan en el primer sprint, no únicamente al final.
+
+### 14.1 Hitos incrementales
+
+- H1 — Base técnica e identidad: UC-01 a 03.
+- H2 — CMS conectado: UC-04 a 06. Primera entrega útil: Pao modifica Hero e imágenes sin tocar código.
+- H3 — Catálogo dinámico: UC-07 a 08.
+- H4 — Compra digital: UC-09 a 11. Demostración en sandbox.
+- H5 — Reservas: UC-12 a 13.
+- H6 — Operación y lanzamiento: UC-14 a 17.
+
+La estimación anterior de conversación (31–55 días laborables para un desarrollador dedicado) es orientativa, no cronograma contractual. Reestimar después de H1, en particular integraciones, seguridad, pruebas y disponibilidad del equipo. Se pueden solapar trabajos independientes sin saltar dependencias.
+
+## 15. Pruebas y criterios de aceptación
+
+| Prueba | Resultado esperado |
+|---|---|
+| Editar texto e imagen del Hero | Preview inmediato, página pública sin cambios hasta publicar |
+| Publicar revisión y restaurar | Solo revisión aprobada visible; historial conserva versión anterior |
+| Ocultar o mover bloque | Diseño sin huecos, enlaces y navegación coherentes |
+| Editar precio de guía | Nuevo carrito valida importe vigente; pedido antiguo conserva snapshot |
+| Filtrar Shop | Solo cambia catálogo, Visas permanece dentro de Shop |
+| Recomendación NYC/Eurotrip/Panamá | Tarjetas y rutas corresponden a relaciones configuradas |
+| Pago aprobado | Registro consistente, entrega digital una sola vez |
+| Webhook duplicado, inválido o importe distinto | No duplica cumplimiento ni aprueba pedido incorrectamente |
+| Pago fallido/pendiente | No otorga descarga ni confirma cita |
+| Descargar sin permiso o con token expirado | Acceso denegado |
+| Dos usuarios reservan mismo horario simultáneamente | Solo un bloqueo/reserva válida para capacidad uno |
+| Pago tardío de bloqueo vencido | No se confirma horario ocupado; caso de conciliación |
+| Fallo de correo | Pedido intacto; reintento registrado |
+| Acceso cruzado de tenants | Lectura, edición, referencias y descarga denegadas |
+| Reinicio de contenedores | Datos, contenido y archivos persistentes |
+| Restauración desde respaldo | Datos y archivos recuperados, integridad verificada |
+| Vista móvil / tablet / desktop | No desbordamientos ni regresiones frente al diseño aprobado |
+| Revisión de derechos/permisos | Editor no cambia pagos; operador no accede a datos ajenos |
+| Lanzamiento | Pasarela y correo reales probados en operación autorizada, sin secretos expuestos |
+
+## 16. Decisiones pendientes antes de ejecutar
+
+| Decisión | Propuesta inicial | Responsable de confirmar |
+|---|---|---|
+| Nombre definitivo | UNYX Commerce | UNYX |
+| Infraestructura y dominios | VPS existente, proxy y redes a inspeccionar | UNYX técnico |
+| Motor comercial | Propio modular, con evaluación de motor abierto | UNYX técnico |
+| Stack | NestJS/React/Postgres/Prisma/Redis/S3 | UNYX técnico |
+| Pasarela | Una integración aprobada, elegir tras verificar API y contrato | UNYX + cliente |
+| Precios/IVA/moneda | USD, valores de demo pendientes, impuestos configurables | Cliente/contabilidad |
+| Visa: duración y precios | Sin definir | Paola |
+| Horarios, buffers, ausencias | Calendario virtual, capacidad uno | Paola |
+| Condiciones de devolución y reagenda | Definir antes de cobrar | Cliente y responsables |
+| Archivos PDF definitivos | Privados, política de actualización por acordar | Paola |
+| Correo remitente y proveedor | Dominio verificado y plantillas aprobadas | UNYX + cliente |
+| Roles y permisos definitivos | Mínimo privilegio, soporte auditado | UNYX + cliente |
+| Fecha de producción | Después de pruebas y aceptación | UNYX + cliente |
+
+## 17. Primera acción técnica propuesta
+
+Crear un repositorio nuevo para UNYX Commerce, separado del proyecto React de Pao. Entregar primero un entorno de desarrollo, no instalar aún en producción:
+
+1. Inspeccionar infraestructura existente y frontend piloto (solo lectura inicialmente).
+2. Crear ADRs de arquitectura, tenancy y persistencia comercial.
+3. Generar estructura base del monorepo y Docker Compose de desarrollo.
+4. Crear migraciones y tests de identidad/aislamiento.
+5. Construir login, selector de cliente y navegación administrativa.
+6. Implementar editor de Hero con campos reales, revisiones y vista previa.
+7. Conectar ese primer bloque al frontend Pao a través de API de contenido.
+8. Validar que el diseño actual no cambia y que editar contenido no exige redespliegue.
+
+**Resultado esperado del primer incremento:** una plataforma autónoma donde UNYX pueda crear el sitio piloto y Paola, con permisos limitados, pueda modificar y publicar su Hero real desde el administrador. A partir de este núcleo se incorporarán el catálogo y la operación comercial.
+
+---
+
+### Control de versiones
+
+| Versión | Fecha | Cambios |
+|---|---|---|
+| 0.1 | 2026-12-20 | Propuesta inicial: visión, alcance, arquitectura, ventanas, CMS, datos, flujos, backlog y criterios de aceptación |
+
+Este documento sirve como base viva para el desarrollo. Las decisiones abiertas se convertirán en acuerdos explícitos y cambios versionados; los ejemplos de rutas, datos e infraestructura no representan servicios ya implementados.

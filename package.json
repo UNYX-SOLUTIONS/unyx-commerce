@@ -1,0 +1,35 @@
+{
+  "name": "unyx-commerce",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Plataforma multicliente de UNYX SOLUTIONS para sitios web, contenidos, ecommerce, productos digitales, reservas, pagos y clientes.",
+  "packageManager": "pnpm@10.33.2",
+  "scripts": {
+    "dev": "turbo dev",
+    "dev:backend": "pnpm --filter @unyx-commerce/backend dev",
+    "dev:frontend": "pnpm --filter @unyx-commerce/frontend dev",
+    "build": "turbo build",
+    "build:backend": "pnpm --filter @unyx-commerce/backend build",
+    "build:frontend": "pnpm --filter @unyx-commerce/frontend build",
+    "type-check": "turbo type-check",
+    "lint": "turbo lint",
+    "test": "turbo test",
+    "format": "prettier --write .",
+    "docker:up": "docker compose --env-file .env up -d --build",
+    "docker:down": "docker compose --env-file .env down",
+    "docker:logs": "docker compose --env-file .env logs -f",
+    "migrate:local": "docker compose --env-file .env run --rm backend pnpm --filter @unyx-commerce/backend prisma:deploy",
+    "seed:local": "docker compose --env-file .env run --rm backend pnpm --filter @unyx-commerce/backend prisma:seed",
+    "deploy:prod": "docker compose --env-file .env.production up -d --build",
+    "migrate:prod": "docker compose --env-file .env.production run --rm backend pnpm --filter @unyx-commerce/backend prisma:deploy",
+    "seed:prod": "docker compose --env-file .env.production run --rm backend pnpm --filter @unyx-commerce/backend prisma:seed"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "globals": "^16.3.0",
+    "prettier": "^3.6.2",
+    "turbo": "^2.5.5",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.69.0"
+  }
+}
