@@ -9,6 +9,12 @@ import { healthRouter } from "./modules/health/health.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { tenantsRouter } from "./modules/tenants/tenants.routes.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
+import { pagesRouter } from "./modules/cms/pages.routes.js";
+import { mediaRouter } from "./modules/cms/media.routes.js";
+import { themeRouter } from "./modules/cms/theme.routes.js";
+import { menusRouter } from "./modules/cms/menus.routes.js";
+import { storefrontRouter } from "./modules/storefront/storefront.routes.js";
+import { getUploadRoot } from "./config/uploads.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 
 export const app = express();
@@ -35,6 +41,23 @@ app.use("/api/auth/login", loginLimiter);
 app.use("/api/auth", authRouter);
 app.use("/api/tenants", tenantsRouter);
 app.use("/api/dashboard", dashboardRouter);
+app.use(
+  "/api/uploads",
+  express.static(getUploadRoot(), {
+    index: false,
+    dotfiles: "deny",
+    fallthrough: true,
+    setHeaders: (res) => {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+    },
+  })
+);
+app.use("/api/v1/admin/pages", pagesRouter);
+app.use("/api/v1/admin/media", mediaRouter);
+app.use("/api/v1/admin/theme", themeRouter);
+app.use("/api/v1/admin/menus", menusRouter);
+app.use("/api/v1/storefront", storefrontRouter);
 
 app.use(notFound);
 app.use(errorHandler);

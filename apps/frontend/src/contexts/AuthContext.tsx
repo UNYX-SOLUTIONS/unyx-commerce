@@ -14,6 +14,7 @@ export interface AuthContextValue {
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
 const ACTIVE_TENANT_KEY = "unyx_commerce_active_tenant";
+const ACTIVE_SITE_KEY = "unyx_commerce_active_site";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -58,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     localStorage.removeItem(ACTIVE_TENANT_KEY);
+    localStorage.removeItem(ACTIVE_SITE_KEY);
     setUser(null);
   }, []);
 

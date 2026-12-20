@@ -13,4 +13,6 @@ dist
 !**/.env.example
 coverage
 backups
+uploads
+**/uploads
 *.log

@@ -14,6 +14,8 @@ const envSchema = z.object({
     .enum(["fatal", "error", "warn", "info", "debug", "trace"])
     .default("info"),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
+  UPLOAD_DIR: z.string().default("uploads"),
+  MAX_UPLOAD_MB: z.coerce.number().min(1).max(100).default(15),
 });
 
 export const env = envSchema.parse(process.env);

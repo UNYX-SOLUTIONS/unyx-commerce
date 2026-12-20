@@ -101,9 +101,9 @@ export default function SuperAdminDashboard() {
       />
 
       <InfoBadge variant="info">
-        Entrega 1: estructura base multicliente, autenticación y administración de
-        clientes. Los módulos de sitio web, comercio, reservas y gestión están
-        pendientes de implementación.
+        Fase 2: CMS implementado (Páginas, Editor visual Hero, Multimedia,
+        Identidad visual y Menús). Los módulos de comercio, reservas y gestión
+        restantes están pendientes de implementación.
       </InfoBadge>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

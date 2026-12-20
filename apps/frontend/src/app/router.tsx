@@ -15,6 +15,13 @@ const TenantDashboardPage = lazy(
 const SettingsPage = lazy(
   () => import("@/modules/configuracion/pages/SettingsPage")
 );
+const PagesPage = lazy(() => import("@/modules/cms/pages/PagesPage"));
+const EditorPage = lazy(() => import("@/modules/cms/pages/EditorPage"));
+const MediaLibraryPage = lazy(() => import("@/modules/cms/pages/MediaLibraryPage"));
+const IdentityVisualPage = lazy(
+  () => import("@/modules/cms/pages/IdentityVisualPage")
+);
+const MenusPage = lazy(() => import("@/modules/cms/pages/MenusPage"));
 const NotFoundPage = lazy(() => import("@/modules/errors/pages/NotFoundPage"));
 
 function withSuspense(Component: LazyExoticComponent<ComponentType>) {
@@ -68,43 +75,23 @@ export const router = createBrowserRouter([
       },
       {
         path: "sitio-web/paginas",
-        element: (
-          <ModulePlaceholderPage
-            title="Páginas"
-            group="Sitio web"
-            description="Administración de páginas, contenidos y publicación del sitio web de cada cliente."
-          />
-        ),
+        element: withSuspense(PagesPage),
+      },
+      {
+        path: "sitio-web/paginas/:pageId/editor",
+        element: withSuspense(EditorPage),
       },
       {
         path: "sitio-web/multimedia",
-        element: (
-          <ModulePlaceholderPage
-            title="Multimedia"
-            group="Sitio web"
-            description="Biblioteca de imágenes, videos y archivos del sitio."
-          />
-        ),
+        element: withSuspense(MediaLibraryPage),
       },
       {
         path: "sitio-web/menus",
-        element: (
-          <ModulePlaceholderPage
-            title="Menús"
-            group="Sitio web"
-            description="Configuración de menús y navegación pública del sitio."
-          />
-        ),
+        element: withSuspense(MenusPage),
       },
       {
         path: "sitio-web/identidad-visual",
-        element: (
-          <ModulePlaceholderPage
-            title="Identidad visual"
-            group="Sitio web"
-            description="Logotipos, colores, tipografías y estilos del sitio del cliente."
-          />
-        ),
+        element: withSuspense(IdentityVisualPage),
       },
       {
         path: "comercio/productos",

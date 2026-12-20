@@ -87,8 +87,9 @@ aislamiento.
 
 - `AuthContext`: sesión con clave `unyx_commerce_token` (independiente de la
   clave `unyx_token` de Workspace, evitando colisión de sesiones).
-- `TenantContext`: carga `/tenants` según el rol; mantiene el cliente activo en
-  `unyx_commerce_active_tenant`; para `CLIENT_ADMIN` fija su propio cliente.
+- `TenantContext`: carga `/tenants` según el rol; mantiene cliente activo
+  (`unyx_commerce_active_tenant`) y sitio activo (`unyx_commerce_active_site`).
+  Para `CLIENT_ADMIN` fija su propio cliente y permite cambiar entre sus sitios.
 - `ThemeContext`: `unyx_commerce_theme`, modos claro/oscuro/sistema.
 
 ### Rutas
@@ -99,9 +100,11 @@ aislamiento.
 - `/clientes` y `/clientes/:tenantId`: solo `SUPER_ADMIN` (listado y dashboard
   individual); `RoleRoute` redirige a `/dashboard` a otros roles.
 - `/configuracion`: perfil, apariencia, seguridad y sesión (funcional).
-- Rutas de estructura inicial (pendientes): `/sitio-web/*`, `/comercio/*`,
-  `/reservas/*`, `/gestion/notificaciones`, `/gestion/reportes`,
-  `/gestion/integraciones`, `/gestion/usuarios-permisos`.
+- **CMS (funcional)**: `/sitio-web/paginas`, `/sitio-web/paginas/:pageId/editor`,
+  `/sitio-web/multimedia`, `/sitio-web/menus`, `/sitio-web/identidad-visual`.
+- Rutas de estructura inicial (pendientes): `/comercio/*`, `/reservas/*`,
+  `/gestion/notificaciones`, `/gestion/reportes`, `/gestion/integraciones`,
+  `/gestion/usuarios-permisos`.
 
 ### Navegación lateral
 Grupos: **General** (Dashboard, Clientes solo superadmin), **Sitio web**,
@@ -110,10 +113,10 @@ Workspace (negro/slate, activo azul, colapsable, drawer móvil, bloque inferior
 con tema y soporte).
 
 ### Selector de cliente/sitio
-`TenantSelector` en el Topbar muestra el cliente activo. El superadministrador
-puede cambiar entre clientes y al seleccionar uno navega a su dashboard
-individual. El administrador de cliente solo ve su cliente asignado (selector
-informativo, sin cambio).
+`TenantSelector` en el Topbar muestra el cliente y el sitio activo. El
+superadministrador puede cambiar entre clientes (navega a su dashboard
+individual) y elegir el sitio web del cliente activo. El administrador de
+cliente solo ve su cliente asignado y puede cambiar entre sus propios sitios.
 
 ## 6. Identidad visual heredada
 
@@ -157,10 +160,26 @@ Condiciones: versionado semántico, pruebas visuales/unitarias, configuración p
 props/contexto (marca, clave de token) y releases coordinados. Mientras tanto,
 cada proyecto mantiene su propia copia con procedencia documentada en la auditoría.
 
-## 9. Pendiente para siguientes fases
+## 9. Fase 2 — CMS
 
-- Módulos Sitio web, Comercio, Reservas y Gestión (17 secciones en estructura).
+El CMS quedó implementado y documentado en `docs/CMS_ARQUITECTURA_Y_API.md`:
+entidades `Page`, `PageRevision`, `Theme`, `MediaAsset`, `Menu`, `MenuItem`
+(migración `20261220010000_cms`), registro de componentes Hero v1 con esquemas
+Zod estrictos, editor visual de tres paneles, multimedia local aislada por
+tenant/site, identidad visual, menús, API pública storefront y pruebas de
+autorización, aislamiento, borradores y publicación.
+
+Decisiones respecto al documento maestro: se mantiene Express 5 (no NestJS),
+React/Vite, PostgreSQL/Prisma y almacenamiento local de multimedia con volumen
+Docker, dejando S3/MinIO, colas/Redis y roles granulares en el backlog.
+
+## 10. Pendiente para siguientes fases
+
+- Bloques CMS restantes del registro, recorte/optimización de imágenes, S3/MinIO.
+- Módulos Comercio, Reservas y Gestión restantes (13 secciones en estructura).
 - CRUD de clientes/sitios y usuarios/permisos desde UI.
 - Pasarelas de pago reales, integraciones, notificaciones y reportes.
-- Endurecimiento de sesión (refresh/revocación) y posible RLS en PostgreSQL.
-- Integración de la página pública de Pao Barzallo (fuera de alcance de esta entrega).
+- Endurecimiento de sesión (refresh/revocación), RLS y auditoría detallada.
+- Integración de la página pública de Pao Barzallo con la API pública del CMS
+  (fuera de alcance de esta entrega; el frontend público no se modificó).
+- Verificación real del arranque Docker cuando el daemon esté disponible.

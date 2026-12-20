@@ -16,7 +16,7 @@ RUN pnpm install --frozen-lockfile
 COPY apps/backend apps/backend
 COPY packages packages
 
-RUN pnpm --filter @unyx-commerce/shared-schemas build
+RUN pnpm --filter @unyx-commerce/shared-schemas --filter @unyx-commerce/shared-types build
 
 RUN pnpm --filter @unyx-commerce/backend prisma:generate
 

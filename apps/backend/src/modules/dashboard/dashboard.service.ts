@@ -11,10 +11,6 @@ export interface PlatformModuleDto {
 }
 
 export const PENDING_MODULES: PlatformModuleDto[] = [
-  { key: "sitio-web.paginas", group: "Sitio web", label: "Páginas", route: "/sitio-web/paginas", status: "PENDING" },
-  { key: "sitio-web.multimedia", group: "Sitio web", label: "Multimedia", route: "/sitio-web/multimedia", status: "PENDING" },
-  { key: "sitio-web.menus", group: "Sitio web", label: "Menús", route: "/sitio-web/menus", status: "PENDING" },
-  { key: "sitio-web.identidad-visual", group: "Sitio web", label: "Identidad visual", route: "/sitio-web/identidad-visual", status: "PENDING" },
   { key: "comercio.productos", group: "Comercio", label: "Productos", route: "/comercio/productos", status: "PENDING" },
   { key: "comercio.categorias", group: "Comercio", label: "Categorías", route: "/comercio/categorias", status: "PENDING" },
   { key: "comercio.pedidos", group: "Comercio", label: "Pedidos", route: "/comercio/pedidos", status: "PENDING" },

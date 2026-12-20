@@ -22,6 +22,7 @@ api.interceptors.response.use(
       if (!onLoginPage && localStorage.getItem(TOKEN_STORAGE_KEY)) {
         localStorage.removeItem(TOKEN_STORAGE_KEY);
         localStorage.removeItem("unyx_commerce_active_tenant");
+        localStorage.removeItem("unyx_commerce_active_site");
         window.location.assign("/login");
       }
     }

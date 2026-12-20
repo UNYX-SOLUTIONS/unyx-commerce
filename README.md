@@ -14,6 +14,8 @@ Workspace.
 - [Documento maestro funcional](docs/UNYX_Commerce_Documento_Maestro_v0.1.md)
 - [Auditoría de UNYX Workspace](docs/AUDITORIA_UNYX_WORKSPACE.md)
 - [Arquitectura de UNYX Commerce](docs/ARQUITECTURA_UNYX_COMMERCE.md)
+- [CMS: arquitectura, API y propuesta visual](docs/CMS_ARQUITECTURA_Y_API.md)
+- [Backlog](docs/BACKLOG.md)
 - [Primera entrega](docs/PRIMERA_ENTREGA.md)
 
 ## Tecnologías
@@ -120,15 +122,35 @@ El aislamiento se garantiza en backend mediante `resolveTenantId`
 operar sobre otro tenant aunque manipule parámetros de la petición. El selector
 de empresa/sitio del Topbar permite al superadministrador cambiar de cliente.
 
-## Primera entrega y pendientes
+## Funcionalidades implementadas
 
-Implementado y funcional: login, dashboards (superadmin y cliente), listado y
-selector de clientes, navegación agrupada, configuración de perfil/tema/contraseña
-y estructura de rutas de los módulos futuros.
+- **Núcleo**: login JWT, dashboards superadmin/cliente, listado y selector de
+  clientes y sitios, configuración de perfil/tema/contraseña.
+- **CMS (Fase 2)**:
+  - **Páginas** (`/sitio-web/paginas`): crear, editar, previsualizar, publicar y
+    archivar; estados y cambios sin publicar.
+  - **Editor visual Hero** (`/sitio-web/paginas/:pageId/editor`): panel de
+    secciones, vista previa escritorio/tablet/móvil, inspector de propiedades,
+    guardar borrador, publicar e historial de versiones.
+  - **Multimedia** (`/sitio-web/multimedia`): biblioteca por sitio, subida,
+    búsqueda/filtros, miniaturas, alt text, reemplazo y referencias de uso.
+  - **Identidad visual** (`/sitio-web/identidad-visual`): logotipo, favicon,
+    colores, tipografías aprobadas, botones, bordes y espaciados.
+  - **Menús** (`/sitio-web/menus`): elementos de encabezado y pie, orden,
+    visibilidad y enlaces internos/externos HTTPS.
+  - **API pública storefront**: `/api/v1/storefront/sites/:siteKey`,
+    `/pages/:slug`, `/menus/:location` (solo contenido publicado).
+  - **API admin CMS**: `/api/v1/admin/pages`, `/media`, `/theme`, `/menus` con
+    aislamiento por tenant/site y validación estricta.
+  - Multimedia local en `UPLOAD_DIR` (`uploads/` en desarrollo; volumen Docker
+    `uploads_data` persistente en `/data/uploads`).
 
-Pendiente (marcado explícitamente en la interfaz, sin simular operaciones):
-Sitio web (Páginas, Multimedia, Menús, Identidad visual), Comercio (Productos,
-Categorías, Pedidos, Clientes, Cupones, Pagos), Reservas (Calendario, Servicios,
-Disponibilidad) y Gestión (Notificaciones, Reportes, Integraciones, Usuarios y
-permisos). No se conectaron pasarelas de pago reales ni se modificó la página
-pública de Pao Barzallo.
+## Pendiente (sin simular operaciones)
+
+- CMS: bloques adicionales del registro, recorte/optimización de imágenes,
+  S3/MinIO, vista previa de versiones antiguas, borrador de menús, SEO.
+- Comercio (Productos, Categorías, Pedidos, Clientes, Cupones, Pagos), Reservas
+  (Calendario, Servicios, Disponibilidad) y Gestión (Notificaciones, Reportes,
+  Integraciones, Usuarios y permisos).
+- Pasarelas de pago reales, checkout y reservas: fuera de alcance. No se
+  modificó la página pública de Pao Barzallo.

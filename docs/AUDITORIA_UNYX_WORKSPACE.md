@@ -13,11 +13,9 @@ Proyecto destino: `D:\Trabajos\_UNYX\unyx_commerce` (nombre de paquete: `unyx-co
 Al momento de la auditoría inicial no se encontró el archivo
 `UNYX_Commerce_Documento_Maestro_v0.1.md` dentro del workspace
 `D:\Trabajos\_UNYX`. El documento fue incorporado posteriormente en
-`docs/UNYX_Commerce_Documento_Maestro_v0.1.md` de este proyecto. Las decisiones
-de esta primera entrega se basaron en el alcance de la solicitud, el `README.md`,
-`ESTRUCTURA.md` y el código fuente real de UNYX Workspace. En la siguiente
-iteración deberá revisarse este informe, la arquitectura y el alcance de los
-módulos futuros contra el documento maestro.
+`docs/UNYX_Commerce_Documento_Maestro_v0.1.md` de este proyecto y contrastado
+con la arquitectura implementada en `docs/CMS_ARQUITECTURA_Y_API.md`
+(sección 1), manteniendo Express como backend por decisión del proyecto.
 
 ## 1. Arquitectura tecnológica
 

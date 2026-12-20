@@ -1,5 +1,10 @@
 # Primera entrega de UNYX Commerce
 
+> Actualización Fase 2: el CMS (Páginas, Editor visual Hero, Multimedia,
+> Identidad visual, Menús y API pública storefront) está documentado en
+> `docs/CMS_ARQUITECTURA_Y_API.md`. Los pendientes vigentes están en
+> `docs/BACKLOG.md`.
+
 ## Alcance entregado
 
 - Estructura base independiente de UNYX Commerce en

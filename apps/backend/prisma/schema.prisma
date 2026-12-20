@@ -23,44 +23,215 @@ enum SiteStatus {
   PENDING
 }
 
+enum PageStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum MediaKind {
+  IMAGE
+  DOCUMENT
+}
+
+enum MenuLocation {
+  HEADER
+  FOOTER
+}
+
+enum MenuLinkType {
+  INTERNAL
+  EXTERNAL
+}
+
 model Tenant {
-  id           String       @id @default(cuid())
-  name         String
-  slug         String       @unique
-  contactEmail String?
-  status       TenantStatus @default(PENDING)
-  sites        Site[]
-  users        User[]
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id            String         @id @default(cuid())
+  name          String
+  slug          String         @unique
+  contactEmail  String?
+  status        TenantStatus   @default(PENDING)
+  sites         Site[]
+  users         User[]
+  pages         Page[]
+  pageRevisions PageRevision[]
+  themes        Theme[]
+  mediaAssets   MediaAsset[]
+  menus         Menu[]
+  menuItems     MenuItem[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@index([status])
 }
 
 model Site {
-  id        String     @id @default(cuid())
-  name      String
-  domain    String?
-  status    SiteStatus @default(PENDING)
-  tenantId  String
-  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id          String       @id @default(cuid())
+  name        String
+  slug        String?      @unique
+  domain      String?
+  locale      String       @default("es-EC")
+  timezone    String       @default("America/Guayaquil")
+  status      SiteStatus   @default(PENDING)
+  tenantId    String
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  pages         Page[]
+  pageRevisions PageRevision[]
+  themes        Theme[]
+  mediaAssets   MediaAsset[]
+  menus         Menu[]
+  menuItems     MenuItem[]
+  createdAt     DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
   @@index([tenantId])
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String
-  name         String
-  role         UserRole @default(CLIENT_ADMIN)
-  active       Boolean  @default(true)
-  tenantId     String?
-  tenant       Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String         @id @default(cuid())
+  email         String         @unique
+  passwordHash  String
+  name          String
+  role          UserRole       @default(CLIENT_ADMIN)
+  active        Boolean        @default(true)
+  tenantId      String?
+  tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  pageRevisions PageRevision[] @relation("RevisionAuthor")
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@index([tenantId])
+}
+
+model Page {
+  id                  String        @id @default(cuid())
+  tenantId            String
+  tenant              Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId              String
+  site                Site          @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  title               String
+  slug                String
+  status              PageStatus    @default(DRAFT)
+  draftRevisionId     String?       @unique
+  draftRevision       PageRevision? @relation("PageDraftRevision", fields: [draftRevisionId], references: [id], onDelete: SetNull)
+  publishedRevisionId String?       @unique
+  publishedRevision   PageRevision? @relation("PagePublishedRevision", fields: [publishedRevisionId], references: [id], onDelete: SetNull)
+  revisions           PageRevision[] @relation("PageRevisions")
+  publishedAt         DateTime?
+  archivedAt          DateTime?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  @@unique([siteId, slug])
+  @@index([tenantId, siteId])
+  @@index([status])
+}
+
+model PageRevision {
+  id            String   @id @default(cuid())
+  pageId        String
+  page          Page     @relation("PageRevisions", fields: [pageId], references: [id], onDelete: Cascade)
+  draftFor      Page?    @relation("PageDraftRevision")
+  publishedFor  Page?    @relation("PagePublishedRevision")
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId        String
+  site          Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  version       Int
+  schemaVersion Int      @default(1)
+  title         String
+  blocks        Json
+  createdById   String?
+  createdBy     User?    @relation("RevisionAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  @@unique([pageId, version])
+  @@index([tenantId, siteId])
+  @@index([pageId])
+}
+
+model MediaAsset {
+  id              String    @id @default(cuid())
+  tenantId        String
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId          String
+  site            Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  fileName        String
+  originalName    String
+  mimeType        String
+  kind            MediaKind
+  sizeBytes       Int
+  width           Int?
+  height          Int?
+  altText         String    @default("")
+  checksum        String
+  themeLogos      Theme[]   @relation("ThemeLogo")
+  themeFavicons   Theme[]   @relation("ThemeFavicon")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([siteId, fileName])
+  @@index([tenantId, siteId])
+  @@index([kind])
+}
+
+model Theme {
+  id               String      @id @default(cuid())
+  tenantId         String
+  tenant           Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId           String      @unique
+  site             Site        @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  primaryColor     String      @default("#390c0e")
+  secondaryColor   String      @default("#F5E8B8")
+  accentColor      String      @default("#fed8a8")
+  headingFont      String      @default("Fraunces")
+  bodyFont         String      @default("Manrope")
+  buttonStyle      String      @default("pill")
+  borderRadiusPx   Int         @default(16)
+  sectionSpacingPx Int         @default(80)
+  logoMediaId      String?
+  logoMedia        MediaAsset? @relation("ThemeLogo", fields: [logoMediaId], references: [id], onDelete: SetNull)
+  faviconMediaId   String?
+  faviconMedia     MediaAsset? @relation("ThemeFavicon", fields: [faviconMediaId], references: [id], onDelete: SetNull)
+  revision         Int         @default(1)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@index([tenantId, siteId])
+}
+
+model Menu {
+  id        String       @id @default(cuid())
+  tenantId  String
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId    String
+  site      Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  location  MenuLocation
+  name      String
+  revision  Int          @default(1)
+  items     MenuItem[]
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([siteId, location])
+  @@index([tenantId, siteId])
+}
+
+model MenuItem {
+  id        String       @id @default(cuid())
+  menuId    String
+  menu      Menu         @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  tenantId  String
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId    String
+  site      Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  label     String
+  linkType  MenuLinkType
+  target    String
+  position  Int
+  visible   Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([menuId])
+  @@index([tenantId, siteId])
 }

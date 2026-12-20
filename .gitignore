@@ -36,6 +36,10 @@ Thumbs.db
 .idea/
 *.swp
 
+# Uploaded CMS files (local development)
+uploads/
+**/uploads/
+
 # Backups
 backups/
 *.dump

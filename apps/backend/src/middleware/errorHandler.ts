@@ -55,6 +55,22 @@ export function errorHandler(
     });
   }
 
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { name?: unknown }).name === "MulterError"
+  ) {
+    const code = (error as { code?: unknown }).code;
+    return res.status(400).json({
+      error:
+        code === "LIMIT_FILE_SIZE"
+          ? "El archivo supera el tamaño máximo permitido"
+          : "No fue posible procesar el archivo adjunto",
+      code: "UPLOAD_ERROR",
+    });
+  }
+
   if (isPrismaError(error, "P2002")) {
     return res.status(409).json({ error: "Registro duplicado", code: "CONFLICT" });
   }
