@@ -98,6 +98,7 @@ export interface HeroProps {
   mobileImageId: string | null;
   focalPoint: { x: number; y: number };
   imageFit: "cover" | "contain";
+  decorativeStar: boolean;
   cta: { label: string; target: HeroCtaTarget };
   backgroundColor: string;
   gradient: { enabled: boolean; from: string; to: string; angle: number };
@@ -112,7 +113,137 @@ export interface HeroBlock {
   props: HeroProps;
 }
 
-export type CmsBlock = HeroBlock;
+export interface WordsBarBlock {
+  id: string;
+  type: "wordsBar";
+  schemaVersion: 1;
+  position: number;
+  visible: boolean;
+  props: {
+    words: string[];
+    separator: string;
+    textColor: string;
+    backgroundColor: string;
+    gradient: { enabled: boolean; from: string; to: string; angle: number };
+    animationEnabled: boolean;
+    animationDurationSec: number;
+  };
+}
+
+export interface AboutBlock {
+  id: string;
+  type: "about";
+  schemaVersion: 1;
+  position: number;
+  visible: boolean;
+  props: {
+    eyebrow: string;
+    title: string;
+    bio: string;
+    primaryImageId: string | null;
+    secondaryImageId: string | null;
+    primaryFocalPoint: { x: number; y: number };
+    secondaryFocalPoint: { x: number; y: number };
+    imageFit: "cover" | "contain";
+    cta: { label: string; target: HeroCtaTarget };
+    showStamp: boolean;
+    stampText: string;
+  };
+}
+
+export interface AdvisoryBlock {
+  id: string;
+  type: "advisory";
+  schemaVersion: 1;
+  position: number;
+  visible: boolean;
+  props: {
+    eyebrow: string;
+    title: string;
+    description: string;
+    highlight: string;
+    showStar: boolean;
+    steps: Array<{ number: string; title: string }>;
+    services: Array<{
+      slug: string;
+      imageMediaId: string | null;
+      focalPoint: { x: number; y: number };
+    }>;
+  };
+}
+
+export interface ShopBlock {
+  id: string;
+  type: "shop";
+  schemaVersion: 1;
+  position: number;
+  visible: boolean;
+  props: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    description: string;
+    cta: { label: string; target: HeroCtaTarget };
+    guides: Array<{
+      guideId: string;
+      imageMediaId: string | null;
+      focalPoint: { x: number; y: number };
+    }>;
+  };
+}
+
+export interface NewsletterBlock {
+  id: string;
+  type: "newsletter";
+  schemaVersion: 1;
+  position: number;
+  visible: boolean;
+  props: {
+    eyebrow: string;
+    title: string;
+    description: string;
+    emailPlaceholder: string;
+    buttonText: string;
+    showContactLinks: boolean;
+  };
+}
+
+export interface LegalDocumentBlock {
+  id: string;
+  type: "legalDocument";
+  schemaVersion: 1;
+  position: number;
+  visible: boolean;
+  props: { eyebrow: string; markdown: string };
+}
+
+export interface PageIntroBlock {
+  id: string;
+  type: "pageIntro";
+  schemaVersion: 1;
+  position: number;
+  visible: boolean;
+  props: {
+    eyebrow: string;
+    title: string;
+    description: string;
+    primaryCta: { label: string; target: HeroCtaTarget };
+    secondaryCta: { label: string; target: HeroCtaTarget };
+    imageMediaId: string | null;
+    imageAlt: string;
+    note: string;
+  };
+}
+
+export type CmsBlock =
+  | HeroBlock
+  | WordsBarBlock
+  | AboutBlock
+  | AdvisoryBlock
+  | ShopBlock
+  | NewsletterBlock
+  | LegalDocumentBlock
+  | PageIntroBlock;
 
 export interface MediaAssetDto {
   id: string;
@@ -142,6 +273,14 @@ export interface MediaReference {
   sectionLabel?: string;
 }
 
+export interface SeoDto {
+  title: string;
+  description: string;
+  ogImageMediaId: string | null;
+  canonicalUrl: string;
+  indexable: boolean;
+}
+
 export interface PageSummaryDto {
   id: string;
   title: string;
@@ -153,6 +292,40 @@ export interface PageSummaryDto {
   updatedAt: string;
   hasUnpublishedChanges: boolean;
   sectionsCount: number;
+  seo?: SeoDto;
+}
+
+export interface HeaderGlobalDto {
+  brandText: string;
+  logoMediaId: string | null;
+  showAccount: boolean;
+  showCart: boolean;
+  showMenuButton: boolean;
+}
+
+export interface FooterGlobalDto {
+  brandTagline: string;
+  contactEmail: string;
+  instagramUrl: string;
+  tiktokUrl: string;
+  exploreTitle: string;
+  connectTitle: string;
+  signatureText: string;
+  copyrightText: string;
+  legalLinks: Array<{ label: string; href: string }>;
+  developerName: string;
+  developerUrl: string;
+  showDeveloperCredit: boolean;
+}
+
+export interface GlobalContentDto<T = unknown> {
+  key: "HEADER" | "FOOTER" | "SEO";
+  draft: T;
+  published: T | null;
+  hasUnpublishedChanges: boolean;
+  draftRevisionId: string | null;
+  publishedRevisionId: string | null;
+  revisions: Array<{ id: string; version: number; isDraft: boolean; isPublished: boolean; createdAt: string; createdByName: string | null }>;
 }
 
 export interface PageRevisionDto {
@@ -191,6 +364,9 @@ export interface ThemeDto {
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
+  backgroundColor: string;
+  textColor: string;
+  mutedTextColor: string;
   headingFont: string;
   bodyFont: string;
   buttonStyle: "solid" | "outline" | "pill";

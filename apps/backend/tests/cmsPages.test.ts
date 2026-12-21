@@ -71,6 +71,7 @@ function heroBlocks(headline: string, desktopImageId: string | null = null) {
         mobileImageId: null,
         focalPoint: { x: 0.4, y: 0.45 },
         imageFit: "cover" as const,
+        decorativeStar: true,
         cta: { label: "Agenda ya", target: { type: "section" as const, sectionKey: "asesorias" } },
         backgroundColor: "#390c0e",
         gradient: { enabled: true, from: "#390c0e", to: "#282322", angle: 135 },
@@ -139,7 +140,7 @@ describe("ciclo editorial CMS: borradores y publicación", () => {
   it("guardar borrador crea nueva revisión sin modificar la revisión publicada", async () => {
     const rev1 = makeRevision("rev-1", 1, "Original");
     const rev2 = makeRevision("rev-2", 2, "Actualizado");
-    prismaMock.page.findFirst.mockResolvedValueOnce(makePage({ draft: rev1, published: rev1 }));
+    prismaMock.page.findFirst.mockResolvedValue(makePage({ draft: rev1, published: rev1 }));
     prismaMock.pageRevision.findFirst.mockResolvedValue({ version: 1 });
     prismaMock.page.update.mockResolvedValue(makePage({ draft: rev2, published: rev1 }));
 
@@ -170,26 +171,172 @@ describe("ciclo editorial CMS: borradores y publicación", () => {
     expect(result.publishedRevision?.blocks[0]?.props.headline).toBe("Original");
   });
 
-  it("publicar actualiza explícitamente la referencia de revisión publicada", async () => {
+  it("publicar un borrador existente reutiliza su revisión sin duplicarla", async () => {
     const rev1 = makeRevision("rev-1", 1, "Original");
     const rev2 = makeRevision("rev-2", 2, "Actualizado");
     const pageWithDraft = makePage({ draft: rev2, published: rev1 });
     prismaMock.page.findFirst.mockResolvedValue(pageWithDraft);
+    prismaMock.pageRevision.findFirst.mockResolvedValue({ version: 2 });
     prismaMock.page.update.mockResolvedValue(makePage({ draft: rev2, published: rev2 }));
 
-    const result = await publishPage(scope, "page-1");
+    const result = await publishPage(scope, "user-1", "page-1", {
+      expectedDraftRevisionId: "rev-2",
+    });
 
+    expect(prismaMock.pageRevision.create).not.toHaveBeenCalled();
     expect(prismaMock.page.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: "PUBLISHED",
+          draftRevisionId: "rev-2",
           publishedRevisionId: "rev-2",
           archivedAt: null,
         }),
       })
     );
+    expect(prismaMock.$transaction).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ isolationLevel: "Serializable" })
+    );
     expect(result.publishedRevision?.id).toBe("rev-2");
     expect(result.hasUnpublishedChanges).toBe(false);
+  });
+
+  it("publicar directamente con cambios locales crea y publica la revisión en una transacción", async () => {
+    const rev1 = makeRevision("rev-1", 1, "Original");
+    const pageWithDraft = makePage({ draft: rev1, published: rev1 });
+    const rev2 = makeRevision("rev-2", 2, "Publicado directo");
+    prismaMock.page.findFirst.mockResolvedValue(pageWithDraft);
+    prismaMock.pageRevision.findFirst.mockResolvedValue({ version: 1 });
+    prismaMock.pageRevision.create.mockResolvedValueOnce(rev2);
+    prismaMock.page.update.mockResolvedValueOnce(makePage({ draft: rev2, published: rev2 }));
+
+    const result = await publishPage(scope, "user-1", "page-1", {
+      title: "Inicio actualizado",
+      blocks: heroBlocks("Publicado directo"),
+      expectedDraftRevisionId: "rev-1",
+    });
+
+    expect(prismaMock.pageRevision.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          version: 2,
+          title: "Inicio actualizado",
+          createdById: "user-1",
+          tenantId: "tenant-pao",
+          siteId: "site-pao",
+        }),
+      })
+    );
+    expect(prismaMock.page.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "PUBLISHED",
+          draftRevisionId: "rev-2",
+          publishedRevisionId: "rev-2",
+          title: "Inicio actualizado",
+          archivedAt: null,
+        }),
+      })
+    );
+    expect(result.publishedRevision?.version).toBe(2);
+    expect(result.draftRevision.id).toBe("rev-2");
+    expect(result.hasUnpublishedChanges).toBe(false);
+  });
+
+  it("si el contenido enviado ya coincide con el borrador guardado reutiliza la revisión", async () => {
+    const rev1 = makeRevision("rev-1", 1, "Mismo contenido");
+    const draftPage = makePage({ draft: rev1, published: null, status: "DRAFT" });
+    prismaMock.page.findFirst.mockResolvedValue(draftPage);
+    prismaMock.page.update.mockResolvedValueOnce(makePage({ draft: rev1, published: rev1 }));
+
+    const result = await publishPage(scope, "user-1", "page-1", {
+      title: "Inicio",
+      blocks: heroBlocks("Mismo contenido"),
+      expectedDraftRevisionId: "rev-1",
+    });
+
+    expect(prismaMock.pageRevision.create).not.toHaveBeenCalled();
+    expect(prismaMock.page.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          draftRevisionId: "rev-1",
+          publishedRevisionId: "rev-1",
+          status: "PUBLISHED",
+        }),
+      })
+    );
+    expect(result.publishedRevision?.id).toBe("rev-1");
+  });
+
+  it("rechaza la publicación con conflicto de versión sin crear revisiones ni modificar la página", async () => {
+    const rev1 = makeRevision("rev-1", 1, "Original");
+    const rev2 = makeRevision("rev-2", 2, "Otro admin");
+    const freshPage = makePage({ draft: rev2, published: rev1 });
+    prismaMock.page.findFirst
+      .mockResolvedValueOnce(makePage({ draft: rev1, published: rev1 }))
+      .mockResolvedValueOnce(freshPage);
+
+    await expect(
+      publishPage(scope, "user-1", "page-1", {
+        title: "Inicio",
+        blocks: heroBlocks("Mío"),
+        expectedDraftRevisionId: "rev-1",
+      })
+    ).rejects.toMatchObject({ status: 409, code: "PAGE_VERSION_CONFLICT" });
+
+    expect(prismaMock.pageRevision.create).not.toHaveBeenCalled();
+    expect(prismaMock.page.update).not.toHaveBeenCalled();
+  });
+
+  it("rechaza referencias inválidas al publicar directamente sin modificar la revisión pública", async () => {
+    const rev1 = makeRevision("rev-1", 1, "Original");
+    prismaMock.page.findFirst.mockResolvedValue(makePage({ draft: rev1, published: rev1 }));
+    prismaMock.mediaAsset.findMany.mockResolvedValue([]);
+
+    await expect(
+      publishPage(scope, "user-1", "page-1", {
+        blocks: heroBlocks("Con imagen inválida", "media-ajena"),
+        expectedDraftRevisionId: "rev-1",
+      })
+    ).rejects.toMatchObject({ status: 400, code: "INVALID_MEDIA_REFERENCE" });
+
+    expect(prismaMock.pageRevision.create).not.toHaveBeenCalled();
+    expect(prismaMock.page.update).not.toHaveBeenCalled();
+  });
+
+  it("publicar dos veces la misma revisión publicada es idempotente", async () => {
+    const rev1 = makeRevision("rev-1", 1, "Original");
+    const page = makePage({ draft: rev1, published: rev1 });
+    prismaMock.page.findFirst.mockResolvedValue(page);
+
+    const result = await publishPage(scope, "user-1", "page-1", {
+      expectedDraftRevisionId: "rev-1",
+    });
+
+    expect(prismaMock.pageRevision.create).not.toHaveBeenCalled();
+    expect(prismaMock.page.update).not.toHaveBeenCalled();
+    expect(result.publishedRevision?.id).toBe("rev-1");
+    expect(result.hasUnpublishedChanges).toBe(false);
+  });
+
+  it("guardar borrador rechaza conflictos si otro administrador cambió el borrador", async () => {
+    const rev1 = makeRevision("rev-1", 1, "Original");
+    const rev2 = makeRevision("rev-2", 2, "Otro admin");
+    prismaMock.page.findFirst
+      .mockResolvedValueOnce(makePage({ draft: rev1, published: rev1 }))
+      .mockResolvedValueOnce(makePage({ draft: rev2, published: rev1 }));
+
+    await expect(
+      savePageDraft(scope, "user-1", "page-1", {
+        title: "Inicio",
+        blocks: heroBlocks("Mío"),
+        expectedDraftRevisionId: "rev-1",
+      })
+    ).rejects.toMatchObject({ status: 409, code: "PAGE_VERSION_CONFLICT" });
+
+    expect(prismaMock.pageRevision.create).not.toHaveBeenCalled();
+    expect(prismaMock.page.update).not.toHaveBeenCalled();
   });
 
   it("rechaza referencias a imágenes de otro sitio antes de guardar borrador", async () => {
@@ -216,7 +363,7 @@ describe("ciclo editorial CMS: borradores y publicación", () => {
       savePageDraft(scope, "user-1", "page-1", { blocks: heroBlocks("Nuevo") })
     ).rejects.toMatchObject({ status: 409, code: "PAGE_ARCHIVED" });
 
-    await expect(publishPage(scope, "page-1")).rejects.toMatchObject({
+    await expect(publishPage(scope, "user-1", "page-1")).rejects.toMatchObject({
       status: 409,
       code: "PAGE_ARCHIVED",
     });
@@ -262,5 +409,40 @@ describe("storefront público", () => {
     expect(result.page.revision.version).toBe(2);
     expect(result.page.title).toBe("Inicio publicado");
     expect(result.page.revision.blocks[0]?.props.headline).toBe("Publicado");
+  });
+
+  it("excluye las secciones ocultas y ordena por posición en el storefront", async () => {
+    prismaMock.site.findFirst.mockResolvedValue(scope.site);
+    prismaMock.theme.findUnique.mockResolvedValue(null);
+    const hidden = {
+      ...heroBlocks("Oculta")[0]!,
+      id: "hero-hidden",
+      position: 0,
+      visible: false,
+    };
+    const visible = {
+      ...heroBlocks("Visible")[0]!,
+      id: "hero-visible",
+      position: 1,
+      visible: true,
+    };
+    prismaMock.page.findFirst.mockResolvedValue({
+      id: "page-1",
+      title: "Inicio",
+      slug: "inicio",
+      publishedAt: now,
+      publishedRevision: {
+        version: 2,
+        schemaVersion: 1,
+        title: "Inicio publicado",
+        blocks: [visible, hidden],
+        createdAt: now,
+      },
+    });
+
+    const result = await getStorefrontPage("pao-barzallo", "inicio");
+    expect(result.page.revision.blocks).toHaveLength(1);
+    expect(result.page.revision.blocks[0]?.id).toBe("hero-visible");
+    expect(result.page.revision.blocks[0]?.props.headline).toBe("Visible");
   });
 });

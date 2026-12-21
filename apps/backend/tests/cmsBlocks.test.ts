@@ -37,6 +37,7 @@ const validHero = {
     mobileImageId: null,
     focalPoint: { x: 0.4, y: 0.45 },
     imageFit: "cover",
+    decorativeStar: true,
     cta: {
       label: "Agenda ya",
       target: { type: "section", sectionKey: "asesorias" },
@@ -103,6 +104,19 @@ describe("validación de bloques CMS (Hero)", () => {
         ...validHero,
         props: { ...validHero.props, focalPoint: { x: 1.5, y: 0.5 } },
       })
+    ).toThrow();
+  });
+
+  it("acepta decorativeStar booleano, por defecto true, y rechaza valores no booleanos", () => {
+    const propsWithoutStar: Record<string, unknown> = { ...validHero.props };
+    delete propsWithoutStar.decorativeStar;
+    expect(heroBlockSchema.parse({ ...validHero, props: propsWithoutStar }).props.decorativeStar).toBe(true);
+    expect(
+      heroBlockSchema.parse({ ...validHero, props: { ...validHero.props, decorativeStar: false } })
+        .props.decorativeStar
+    ).toBe(false);
+    expect(() =>
+      heroBlockSchema.parse({ ...validHero, props: { ...validHero.props, decorativeStar: "yes" } })
     ).toThrow();
   });
 
@@ -185,8 +199,11 @@ describe("validación de bloques CMS (Hero)", () => {
 
     const theme = {
       primaryColor: "#390c0e",
-      secondaryColor: "#F5E8B8",
+      secondaryColor: "#F5ECC7",
       accentColor: "#fed8a8",
+      backgroundColor: "#f6f2eb",
+      textColor: "#282322",
+      mutedTextColor: "#524342",
       headingFont: allowedThemeFonts[0],
       bodyFont: "Manrope",
       buttonStyle: "pill",

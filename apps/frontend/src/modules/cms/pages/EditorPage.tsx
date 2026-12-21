@@ -1,22 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Eye,
   EyeOff,
   GripVertical,
   History,
-  Monitor,
   Plus,
   Save,
   Send,
-  Smartphone,
-  Tablet,
 } from "lucide-react";
 import type {
-  HeroBlock,
+  CmsBlock,
   MediaAssetDto,
   PageDetailDto,
   PageRevisionSummaryDto,
@@ -34,8 +33,13 @@ import EmptyState from "@/components/common/EmptyState";
 import { useToast } from "@/hooks/useToast";
 import { useCmsSite } from "@/modules/cms/hooks/useCmsSite";
 import CmsNoSite from "@/modules/cms/components/CmsNoSite";
-import HeroPreview, { type PreviewDevice } from "@/modules/cms/components/HeroPreview";
 import HeroInspector from "@/modules/cms/components/HeroInspector";
+import GenericBlockInspector from "@/modules/cms/components/GenericBlockInspector";
+import PreviewWorkspace, {
+  type PreviewZoomMode,
+} from "@/modules/cms/preview/PreviewWorkspace";
+import { type PreviewDeviceId } from "@/modules/cms/preview/devices";
+import { resolvePreviewRenderer } from "@/modules/cms/preview/renderers";
 import {
   getPageDetail,
   getTheme,
@@ -45,25 +49,33 @@ import {
   savePageDraft,
   uploadMedia,
 } from "@/modules/cms/services/cmsService";
-import { cloneBlocks, createLocalHeroBlock } from "@/modules/cms/utils/hero";
+import { createLocalHeroBlock } from "@/modules/cms/utils/hero";
+import {
+  formatEditorValidationErrors,
+  validateEditorPage,
+} from "@/modules/cms/utils/pageValidation";
 import {
   PAGE_STATUS_LABELS,
   formatDateTimeWithTime,
 } from "@/modules/comun/utils/labels";
 import { getApiErrorMessage } from "@/utils/apiError";
 
-const DEVICE_WRAPPER: Record<PreviewDevice, string> = {
-  desktop: "max-w-full",
-  tablet: "max-w-[768px]",
-  mobile: "max-w-[390px]",
-};
+const PREVIEW_GRID_CLASSES = {
+  bothOpen: "xl:grid-cols-[250px_minmax(0,1fr)_340px]",
+  leftCollapsed: "xl:grid-cols-[44px_minmax(0,1fr)_340px]",
+  rightCollapsed: "xl:grid-cols-[250px_minmax(0,1fr)_44px]",
+  bothCollapsed: "xl:grid-cols-[44px_minmax(0,1fr)_44px]",
+} as const;
+
+const panelToggleButtonClass =
+  "inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200";
 
 export default function EditorPage() {
   const { pageId } = useParams<{ pageId: string }>();
   const [searchParams] = useSearchParams();
   const previewMode = searchParams.get("preview") === "1";
-  const { tenantId, siteId, site, ready } = useCmsSite();
-  const { showSuccess, showError, showWarning } = useToast();
+  const { tenantId, siteId, site, tenant, ready } = useCmsSite();
+  const { showSuccess, showError } = useToast();
 
   const scope = useMemo(() => ({ tenantId, siteId }), [tenantId, siteId]);
 
@@ -72,9 +84,17 @@ export default function EditorPage() {
   const [media, setMedia] = useState<MediaAssetDto[]>([]);
   const [assets, setAssets] = useState<Record<string, MediaAssetDto>>({});
   const [title, setTitle] = useState("");
-  const [blocks, setBlocks] = useState<HeroBlock[]>([]);
+  const [blocks, setBlocks] = useState<CmsBlock[]>([]);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
-  const [device, setDevice] = useState<PreviewDevice>("desktop");
+  const [device, setDevice] = useState<PreviewDeviceId>("desktop");
+  const [zoomMode, setZoomMode] = useState<PreviewZoomMode>("fit");
+  const [manualScale, setManualScale] = useState(0.5);
+  const [expandedPreviewOpen, setExpandedPreviewOpen] = useState(false);
+  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
+  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState(() =>
+    typeof window !== "undefined" ? window.innerHeight : 900
+  );
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -83,10 +103,44 @@ export default function EditorPage() {
   const [uploading, setUploading] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
+  const [publishError, setPublishError] = useState("");
+  const [validationMessage, setValidationMessage] = useState("");
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const saveInFlightRef = useRef(false);
+  const publishInFlightRef = useRef(false);
+
+  const previewAssets = useMemo(() => {
+    const next = { ...assets };
+    for (const asset of media) next[asset.id] = asset;
+    return next;
+  }, [assets, media]);
+
+  const previewRenderer = useMemo(
+    () => resolvePreviewRenderer(site, tenant?.slug),
+    [site, tenant?.slug]
+  );
+
+  const sortedBlocks = useMemo(
+    () => [...blocks].sort((a, b) => a.position - b.position),
+    [blocks]
+  );
+  const visibleBlocks = useMemo(
+    () => sortedBlocks.filter((block) => block.visible),
+    [sortedBlocks]
+  );
+  const hiddenBlocks = useMemo(
+    () => sortedBlocks.filter((block) => !block.visible),
+    [sortedBlocks]
+  );
+
+  useEffect(() => {
+    const onResize = () => setViewportHeight(window.innerHeight);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const applyDetail = useCallback((next: PageDetailDto) => {
-    const nextBlocks = cloneBlocks(next.draftRevision.blocks);
+    const nextBlocks = structuredClone(next.draftRevision.blocks) as CmsBlock[];
     setDetail(next);
     setBlocks(nextBlocks);
     setTitle(next.draftRevision.title || next.page.title);
@@ -97,6 +151,7 @@ export default function EditorPage() {
         : nextBlocks[0]?.id ?? null
     );
     setDirty(false);
+    setValidationMessage("");
   }, []);
 
   const load = useCallback(async () => {
@@ -156,16 +211,36 @@ export default function EditorPage() {
 
   const selectedBlock = blocks.find((block) => block.id === selectedBlockId) ?? null;
   const isArchived = detail.page.status === "ARCHIVED";
-  const canPublish = isArchived || publishing ? false : detail.hasUnpublishedChanges || dirty;
+  const isBusy = saving || publishing || uploading || restoringId !== null;
+  const canPublish = isArchived || isBusy ? false : detail.hasUnpublishedChanges || dirty;
+  const canSaveDraft = !isArchived && !isBusy && dirty;
 
-  const updateBlock = (nextBlock: HeroBlock) => {
+  const markDirty = () => {
+    setDirty(true);
+    setValidationMessage("");
+  };
+
+  const validateCurrentEditor = () => {
+    const errors = validateEditorPage(title, blocks);
+    if (errors.length > 0) {
+      const message = formatEditorValidationErrors(errors);
+      setValidationMessage(message);
+      return { valid: false as const, message };
+    }
+    setValidationMessage("");
+    return { valid: true as const, title: title.trim(), blocks };
+  };
+
+  const updateBlock = (nextBlock: CmsBlock) => {
+    if (isBusy || isArchived) return;
     setBlocks((current) =>
       current.map((block) => (block.id === nextBlock.id ? nextBlock : block))
     );
-    setDirty(true);
+    markDirty();
   };
 
   const moveBlock = (blockId: string, direction: -1 | 1) => {
+    if (isBusy || isArchived) return;
     setBlocks((current) => {
       const index = current.findIndex((block) => block.id === blockId);
       const targetIndex = index + direction;
@@ -174,17 +249,26 @@ export default function EditorPage() {
       [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
       return next.map((block, position) => ({ ...block, position }));
     });
-    setDirty(true);
+    markDirty();
   };
 
+  const blockLabel = (block: CmsBlock) => {
+    if ("headline" in block.props) return block.props.headline || "Hero";
+    if ("title" in block.props) return block.props.title || block.type;
+    return block.type;
+  };
+  const canAddHero = !["politica-de-privacidad", "terminos-y-condiciones", "sobre-mi", "shop", "asesorias"].includes(detail.page.slug);
+
   const handleAddHero = () => {
+    if (isBusy || isArchived || !canAddHero) return;
     const block = createLocalHeroBlock(blocks.length);
     setBlocks((current) => [...current, block]);
     setSelectedBlockId(block.id);
-    setDirty(true);
+    markDirty();
   };
 
   const handleUploadImage = async (file: File): Promise<string | null> => {
+    if (isArchived || saving || publishing || restoringId !== null) return null;
     try {
       setUploading(true);
       const asset = await uploadMedia(scope, file, "");
@@ -201,56 +285,84 @@ export default function EditorPage() {
   };
 
   const handleSaveDraft = async () => {
-    const cleanTitle = title.trim();
-    if (!cleanTitle) {
-      showError("El título de la página es obligatorio.");
+    if (isArchived || saveInFlightRef.current || publishing || uploading || restoringId !== null) {
       return;
     }
+    const validation = validateCurrentEditor();
+    if (!validation.valid) {
+      showError(validation.message);
+      return;
+    }
+
+    saveInFlightRef.current = true;
     try {
       setSaving(true);
       const saved = await savePageDraft(scope, pageId, {
-        title: cleanTitle,
-        blocks,
+        title: validation.title,
+        blocks: validation.blocks,
+        expectedDraftRevisionId: detail.draftRevision.id,
       });
       applyDetail(saved);
       showSuccess(`Borrador guardado (versión ${saved.draftRevision.version}).`);
     } catch (saveError) {
       showError(getApiErrorMessage(saveError, "No fue posible guardar el borrador."));
     } finally {
+      saveInFlightRef.current = false;
       setSaving(false);
     }
   };
 
   const handleRequestPublish = () => {
-    if (isArchived) return;
-    if (dirty) {
-      showWarning("Guarda el borrador antes de publicar los cambios.");
-      return;
-    }
-    if (!detail.hasUnpublishedChanges) {
-      showWarning("La página publicada ya está actualizada.");
-      return;
-    }
+    if (isArchived || publishing || saving || uploading || restoringId !== null) return;
+    if (!dirty && !detail.hasUnpublishedChanges) return;
+    setPublishError("");
     setPublishConfirmOpen(true);
   };
 
+  const closePublishModal = () => {
+    if (publishing) return;
+    setPublishConfirmOpen(false);
+    setPublishError("");
+  };
+
   const handleConfirmPublish = async () => {
+    if (isArchived || publishInFlightRef.current || saving || uploading || restoringId !== null) {
+      return;
+    }
+    const validation = validateCurrentEditor();
+    if (!validation.valid) {
+      setPublishError(validation.message);
+      showError(validation.message);
+      return;
+    }
+
+    publishInFlightRef.current = true;
     try {
       setPublishing(true);
-      const published = await publishPage(scope, pageId);
+      setPublishError("");
+      const published = await publishPage(scope, pageId, {
+        expectedDraftRevisionId: detail.draftRevision.id,
+        ...(dirty ? { title: validation.title, blocks: validation.blocks } : {}),
+      });
       applyDetail(published);
       setPublishConfirmOpen(false);
-      showSuccess(
-        `Página publicada con la versión ${published.publishedRevision?.version ?? ""}.`
+      setPublishError("");
+      showSuccess("Los cambios se han publicado correctamente");
+    } catch (publishFailure) {
+      const message = getApiErrorMessage(
+        publishFailure,
+        "No fue posible publicar la página."
       );
-    } catch (publishError) {
-      showError(getApiErrorMessage(publishError, "No fue posible publicar la página."));
+      setPublishError(message);
+      showError(message);
     } finally {
+      publishInFlightRef.current = false;
       setPublishing(false);
     }
   };
 
   const handleRestore = async (revision: PageRevisionSummaryDto) => {
+    if (isBusy) return;
     try {
       setRestoringId(revision.id);
       const restored = await restoreRevision(scope, pageId, revision.id);
@@ -266,11 +378,13 @@ export default function EditorPage() {
     }
   };
 
-  const sortedBlocks = [...blocks].sort((a, b) => a.position - b.position);
-  const visibleBlocks = sortedBlocks.filter((block) => block.visible);
-  const hiddenBlocks = sortedBlocks.filter((block) => !block.visible);
-  const previewAssets = { ...assets };
-  for (const asset of media) previewAssets[asset.id] = asset;
+  const gridLayoutClass = leftPanelCollapsed
+    ? rightPanelCollapsed
+      ? PREVIEW_GRID_CLASSES.bothCollapsed
+      : PREVIEW_GRID_CLASSES.leftCollapsed
+    : rightPanelCollapsed
+      ? PREVIEW_GRID_CLASSES.rightCollapsed
+      : PREVIEW_GRID_CLASSES.bothOpen;
 
   return (
     <div className="w-full space-y-5">
@@ -279,7 +393,14 @@ export default function EditorPage() {
           <span className="flex flex-wrap items-center gap-3">
             {detail.page.title}
             <StatusBadge status={PAGE_STATUS_LABELS[detail.page.status]} />
-            {detail.hasUnpublishedChanges && detail.page.status !== "ARCHIVED" && (
+            {!isArchived && publishing && <StatusBadge status="Publicando cambios…" />}
+            {!isArchived && !publishing && saving && (
+              <StatusBadge status="Guardando borrador…" />
+            )}
+            {!isArchived && !publishing && !saving && dirty && (
+              <StatusBadge status="Cambios sin guardar" />
+            )}
+            {!isArchived && !publishing && !saving && !dirty && detail.hasUnpublishedChanges && (
               <StatusBadge status="Cambios sin publicar" />
             )}
             {previewMode && <StatusBadge status="Borrador" />}
@@ -300,7 +421,12 @@ export default function EditorPage() {
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Páginas
             </Link>
-            <ActionButton size="sm" variant="secondary" onClick={() => setHistoryOpen(true)}>
+            <ActionButton
+              size="sm"
+              variant="secondary"
+              onClick={() => setHistoryOpen(true)}
+              disabled={isBusy}
+            >
               <History className="h-3.5 w-3.5" aria-hidden="true" />
               Historial
             </ActionButton>
@@ -308,10 +434,10 @@ export default function EditorPage() {
               size="sm"
               variant="secondary"
               onClick={() => void handleSaveDraft()}
-              disabled={saving || isArchived}
+              disabled={!canSaveDraft}
             >
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              {saving ? "Guardando..." : "Guardar borrador"}
+              {saving ? "Guardando borrador…" : "Guardar borrador"}
             </ActionButton>
             <ActionButton
               size="sm"
@@ -320,7 +446,7 @@ export default function EditorPage() {
               disabled={!canPublish}
             >
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
-              {publishing ? "Publicando..." : "Publicar"}
+              {publishing ? "Publicando cambios…" : "Publicar"}
             </ActionButton>
           </div>
         }
@@ -333,6 +459,10 @@ export default function EditorPage() {
         </InfoBadge>
       )}
 
+      {validationMessage && (
+        <InfoBadge variant="error">{validationMessage}</InfoBadge>
+      )}
+
       {previewMode && !isArchived && (
         <InfoBadge variant="info">
           Vista previa del borrador actual. El sitio público continúa mostrando la
@@ -340,16 +470,22 @@ export default function EditorPage() {
         </InfoBadge>
       )}
 
+      <fieldset
+        disabled={isBusy}
+        aria-busy={isBusy}
+        className="m-0 min-w-0 space-y-5 border-0 p-0"
+      >
       <Card hover={false} className="p-4 sm:p-5">
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_220px]">
           <InputField
             label="Título de la página"
             value={title}
             onChange={(event) => {
+              if (isBusy || isArchived) return;
               setTitle(event.target.value);
-              setDirty(true);
+              markDirty();
             }}
-            disabled={isArchived}
+            disabled={isArchived || isBusy}
           />
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -367,16 +503,40 @@ export default function EditorPage() {
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[250px_minmax(0,1fr)_340px]">
+      <div className={`grid grid-cols-1 gap-5 ${gridLayoutClass}`}>
         {/* Panel izquierdo: secciones */}
+        {leftPanelCollapsed ? (
+          <Card hover={false} className="flex items-start justify-center p-2">
+            <button
+              type="button"
+              onClick={() => setLeftPanelCollapsed(false)}
+              aria-label="Mostrar panel de secciones"
+              title="Mostrar panel de secciones"
+              className={panelToggleButtonClass}
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Card>
+        ) : (
         <Card hover={false} className="p-4">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
               Secciones
             </h2>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-              {blocks.length}
-            </span>
+            <div className="flex items-center gap-1">
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                {blocks.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLeftPanelCollapsed(true)}
+                aria-label="Contraer panel de secciones"
+                title="Contraer panel de secciones"
+                className={panelToggleButtonClass}
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -402,10 +562,10 @@ export default function EditorPage() {
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        {index + 1}. Hero · v{block.schemaVersion}
+                        {index + 1}. {block.type} · v{block.schemaVersion}
                       </span>
                       <span className="mt-0.5 block truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        {block.props.headline || "Sin título"}
+                        {blockLabel(block)}
                       </span>
                       {!block.visible && (
                         <span className="mt-0.5 block text-[10px] font-medium text-amber-600 dark:text-amber-400">
@@ -456,124 +616,154 @@ export default function EditorPage() {
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={handleAddHero}
-            disabled={isArchived || blocks.length >= 40}
-            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs font-semibold text-slate-600 transition-colors hover:border-blue-400 hover:text-blue-600 disabled:opacity-50 dark:border-slate-700 dark:text-slate-400 dark:hover:border-blue-500 dark:hover:text-blue-400"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Agregar sección Hero
-          </button>
+          {canAddHero && (
+            <button
+              type="button"
+              aria-label="Agregar sección Hero"
+              onClick={handleAddHero}
+              disabled={isArchived || isBusy || blocks.length >= 40}
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs font-semibold text-slate-600 transition-colors hover:border-blue-400 hover:text-blue-600 disabled:opacity-50 dark:border-slate-700 dark:text-slate-400 dark:hover:border-blue-500 dark:hover:text-blue-400"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Agregar sección Hero
+            </button>
+          )}
 
           <p className="mt-3 text-[10px] leading-relaxed text-slate-400 dark:text-slate-500">
-            Componentes registrados: Hero v1. No se permite pegar HTML, CSS ni
-            JavaScript arbitrario.
+            Componentes registrados: Hero, Barra de palabras, Sobre mí, Asesorías, Shop, Contacto y documentos legales. No se permite pegar HTML, CSS ni JavaScript arbitrario.
           </p>
         </Card>
+        )}
 
         {/* Panel central: vista previa */}
         <Card hover={false} className="min-w-0 p-4 sm:p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                Vista previa
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Borrador · {visibleBlocks.length} sección(es) visible(s)
-              </p>
-            </div>
-
-            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-950">
-              {(
-                [
-                  { id: "desktop" as const, label: "Escritorio", icon: Monitor },
-                  { id: "tablet" as const, label: "Tablet", icon: Tablet },
-                  { id: "mobile" as const, label: "Móvil", icon: Smartphone },
-                ]
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={device === item.id}
-                  aria-label={`Vista ${item.label}`}
-                  title={item.label}
-                  onClick={() => setDevice(item.id)}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                    device === item.id
-                      ? "bg-white text-blue-600 shadow-sm dark:bg-slate-800 dark:text-blue-400"
-                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-                  }`}
-                >
-                  <item.icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">{item.label}</span>
-                </button>
-              ))}
-            </div>
+          <div className="mb-4">
+            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              Vista previa
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Borrador · {visibleBlocks.length} sección(es) visible(s)
+              {selectedBlock ? ` · Seleccionada: ${blockLabel(selectedBlock)}` : ""}
+            </p>
           </div>
 
-          <div className="rounded-xl bg-slate-100 p-3 sm:p-5 dark:bg-slate-950">
-            {visibleBlocks.length === 0 && hiddenBlocks.length === 0 ? (
+          {visibleBlocks.length === 0 && hiddenBlocks.length === 0 ? (
+            <div className="rounded-xl bg-slate-100 p-3 sm:p-5 dark:bg-slate-950">
               <EmptyState
                 title="Sin secciones"
                 description="Agrega una sección Hero desde el panel izquierdo para comenzar."
               />
-            ) : (
-              <div className="space-y-4">
-                {visibleBlocks.map((block) => {
-                  const selected = block.id === selectedBlockId;
-                  return (
-                    <div
-                      key={block.id}
-                      onClick={() => setSelectedBlockId(block.id)}
-                      className={`mx-auto w-full cursor-pointer transition-all ${DEVICE_WRAPPER[device]} ${
-                        selected ? "ring-2 ring-blue-500 ring-offset-2 dark:ring-offset-slate-950" : ""
-                      }`}
-                    >
-                      <HeroPreview block={block} theme={theme} assets={previewAssets} device={device} />
-                    </div>
-                  );
-                })}
+            </div>
+          ) : !previewRenderer ? (
+            <div className="rounded-xl bg-slate-100 p-3 sm:p-5 dark:bg-slate-950">
+              <EmptyState
+                title="Renderer de vista previa no configurado"
+                description="Este sitio aún no tiene un renderer de vista previa registrado en UNYX Commerce."
+              />
+            </div>
+          ) : (
+            <PreviewWorkspace
+              renderer={previewRenderer}
+              blocks={visibleBlocks}
+              assets={previewAssets}
+              device={device}
+              onDeviceChange={setDevice}
+              zoomMode={zoomMode}
+              onZoomModeChange={setZoomMode}
+              manualScale={manualScale}
+              onManualScaleChange={setManualScale}
+              maxHeight={620}
+              expanded={false}
+              onToggleExpanded={() => setExpandedPreviewOpen(true)}
+              onSelectBlock={(blockId) => {
+                if (blocks.some((block) => block.id === blockId)) {
+                  setSelectedBlockId(blockId);
+                }
+              }}
+            />
+          )}
 
-                {hiddenBlocks.map((block) => (
-                  <button
-                    key={block.id}
-                    type="button"
-                    onClick={() => setSelectedBlockId(block.id)}
-                    className={`mx-auto flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-white/70 px-4 py-6 text-xs font-semibold text-slate-500 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-400 ${DEVICE_WRAPPER[device]}`}
-                  >
-                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                    Sección oculta: {block.props.headline || "Hero"}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {hiddenBlocks.length > 0 && (
+            <div className="mt-3 space-y-2">
+              {hiddenBlocks.map((block) => (
+                <button
+                  key={block.id}
+                  type="button"
+                  onClick={() => setSelectedBlockId(block.id)}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-white/70 px-4 py-3 text-xs font-semibold text-slate-500 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-400"
+                >
+                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  Sección oculta: {blockLabel(block)}
+                </button>
+              ))}
+            </div>
+          )}
 
           <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
-            La vista previa refleja el borrador con el tema del sitio. El frontend
-            público consume únicamente la revisión publicada.
+            La vista previa utiliza el renderer real del sitio con dimensiones
+            virtuales y refleja el borrador actual. El frontend público consume
+            únicamente la revisión publicada.
           </p>
         </Card>
 
         {/* Panel derecho: propiedades */}
+        {rightPanelCollapsed ? (
+          <Card hover={false} className="flex items-start justify-center p-2">
+            <button
+              type="button"
+              onClick={() => setRightPanelCollapsed(false)}
+              aria-label="Mostrar panel de propiedades"
+              title="Mostrar panel de propiedades"
+              className={panelToggleButtonClass}
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Card>
+        ) : (
         <Card hover={false} className="p-4 sm:p-5">
           {selectedBlock ? (
-            <HeroInspector
-              block={selectedBlock}
-              media={media}
-              onChange={updateBlock}
-              onUploadImage={handleUploadImage}
-              uploading={uploading}
-            />
+            selectedBlock.type === "hero" ? (
+              <HeroInspector
+                block={selectedBlock}
+                media={media}
+                onChange={updateBlock}
+                onUploadImage={handleUploadImage}
+                uploading={uploading}
+                onCollapse={() => setRightPanelCollapsed(true)}
+              />
+            ) : (
+              <GenericBlockInspector
+                block={selectedBlock}
+                media={media}
+                onChange={updateBlock}
+                onUploadImage={handleUploadImage}
+                uploading={uploading}
+                onCollapse={() => setRightPanelCollapsed(true)}
+              />
+            )
           ) : (
-            <EmptyState
-              title="Sin sección seleccionada"
-              description="Selecciona una sección en el panel izquierdo o en la vista previa."
-            />
+            <div className="space-y-3">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setRightPanelCollapsed(true)}
+                  aria-label="Contraer panel de propiedades"
+                  title="Contraer panel de propiedades"
+                  className={panelToggleButtonClass}
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <EmptyState
+                title="Sin sección seleccionada"
+                description="Selecciona una sección en el panel izquierdo o en la vista previa."
+              />
+            </div>
           )}
         </Card>
+        )}
       </div>
+      </fieldset>
 
       {/* Historial de versiones */}
       <Modal
@@ -629,21 +819,32 @@ export default function EditorPage() {
 
       <Modal
         open={publishConfirmOpen}
-        onClose={() => setPublishConfirmOpen(false)}
-        title="Publicar página"
+        onClose={closePublishModal}
+        title="Publicar cambios"
         size="md"
       >
         <div className="space-y-4">
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Se publicará la versión{" "}
-            <span className="font-semibold text-slate-900 dark:text-slate-100">
-              {detail.draftRevision.version}
-            </span>{" "}
-            de <span className="font-semibold text-slate-900 dark:text-slate-100">{title}</span>.
-            La API pública del sitio expondrá esta revisión de inmediato.
+          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            ¿Estás seguro de que deseas publicar los cambios?
           </p>
-          <div className="flex justify-end gap-2">
-            <ActionButton variant="secondary" onClick={() => setPublishConfirmOpen(false)}>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Los cambios realizados se guardarán automáticamente y estarán disponibles
+            en tu sitio web.
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Podrás recuperar una versión anterior desde el historial.
+          </p>
+
+          {publishError && (
+            <InfoBadge variant="error">{publishError}</InfoBadge>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <ActionButton
+              variant="secondary"
+              onClick={closePublishModal}
+              disabled={publishing}
+            >
               Cancelar
             </ActionButton>
             <ActionButton
@@ -652,10 +853,44 @@ export default function EditorPage() {
               disabled={publishing}
             >
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
-              {publishing ? "Publicando..." : "Publicar ahora"}
+              {publishing ? "Publicando cambios…" : "Publicar ahora"}
             </ActionButton>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={expandedPreviewOpen}
+        onClose={() => setExpandedPreviewOpen(false)}
+        title="Vista previa ampliada"
+        size="screen"
+      >
+        {previewRenderer ? (
+          <PreviewWorkspace
+            renderer={previewRenderer}
+            blocks={visibleBlocks}
+            assets={previewAssets}
+            device={device}
+            onDeviceChange={setDevice}
+            zoomMode={zoomMode}
+            onZoomModeChange={setZoomMode}
+            manualScale={manualScale}
+            onManualScaleChange={setManualScale}
+            maxHeight={Math.max(320, viewportHeight - 250)}
+            expanded
+            onToggleExpanded={() => setExpandedPreviewOpen(false)}
+            onSelectBlock={(blockId) => {
+              if (blocks.some((block) => block.id === blockId)) {
+                setSelectedBlockId(blockId);
+              }
+            }}
+          />
+        ) : (
+          <EmptyState
+            title="Renderer de vista previa no configurado"
+            description="Este sitio aún no tiene un renderer de vista previa registrado en UNYX Commerce."
+          />
+        )}
       </Modal>
     </div>
   );

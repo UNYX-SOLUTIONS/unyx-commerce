@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import { Palette, RefreshCw, Save, Type } from "lucide-react";
 import type { MediaAssetDto, ThemeDto } from "@unyx-commerce/shared-types";
 import { allowedButtonStyles, allowedThemeFonts } from "@unyx-commerce/shared-schemas";
@@ -12,7 +12,7 @@ import { useCmsSite } from "@/modules/cms/hooks/useCmsSite";
 import CmsNoSite from "@/modules/cms/components/CmsNoSite";
 import ColorField from "@/modules/cms/components/ColorField";
 import MediaImagePicker from "@/modules/cms/components/MediaImagePicker";
-import { getTheme, listMedia, updateTheme, uploadMedia } from "@/modules/cms/services/cmsService";
+import { getTheme, listMedia, publishTheme, updateTheme, uploadMedia } from "@/modules/cms/services/cmsService";
 import { getApiErrorMessage } from "@/utils/apiError";
 
 const inputClass =
@@ -24,6 +24,9 @@ interface ThemeFormState {
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
+  backgroundColor: string;
+  textColor: string;
+  mutedTextColor: string;
   headingFont: string;
   bodyFont: string;
   buttonStyle: "solid" | "outline" | "pill";
@@ -38,6 +41,9 @@ function formFromTheme(theme: ThemeDto): ThemeFormState {
     primaryColor: theme.primaryColor,
     secondaryColor: theme.secondaryColor,
     accentColor: theme.accentColor,
+    backgroundColor: theme.backgroundColor,
+    textColor: theme.textColor,
+    mutedTextColor: theme.mutedTextColor,
     headingFont: theme.headingFont,
     bodyFont: theme.bodyFont,
     buttonStyle: theme.buttonStyle,
@@ -64,6 +70,7 @@ export default function IdentityVisualPage() {
   const [media, setMedia] = useState<MediaAssetDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
@@ -158,6 +165,25 @@ export default function IdentityVisualPage() {
     }
   };
 
+  const handlePublish = async () => {
+    try {
+      setPublishing(true);
+      const published = await publishTheme(scope, {
+        ...form,
+        headingFont: form.headingFont as (typeof allowedThemeFonts)[number],
+        bodyFont: form.bodyFont as (typeof allowedThemeFonts)[number],
+      });
+      setTheme(published);
+      setForm(formFromTheme(published));
+      setDirty(false);
+      showSuccess("Identidad visual publicada correctamente.");
+    } catch (publishError) {
+      showError(getApiErrorMessage(publishError, "No fue posible publicar la identidad visual."));
+    } finally {
+      setPublishing(false);
+    }
+  };
+
   const logoAsset = form.logoMediaId ? media.find((asset) => asset.id === form.logoMediaId) ?? theme?.logo : null;
   const buttonRadius =
     form.buttonStyle === "pill" ? "9999px" : `${form.borderRadiusPx}px`;
@@ -184,7 +210,10 @@ export default function IdentityVisualPage() {
               disabled={saving || !dirty}
             >
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              {saving ? "Guardando..." : "Guardar cambios"}
+              {saving ? "Guardando borrador…" : "Guardar borrador"}
+            </ActionButton>
+            <ActionButton size="sm" variant="success" onClick={() => void handlePublish()} disabled={publishing || saving}>
+              {publishing ? "Publicando cambios…" : "Publicar"}
             </ActionButton>
           </div>
         }
@@ -258,6 +287,8 @@ export default function IdentityVisualPage() {
                 { label: "Primario", color: form.primaryColor },
                 { label: "Secundario", color: form.secondaryColor },
                 { label: "Acento", color: form.accentColor },
+                { label: "Fondo", color: form.backgroundColor },
+                { label: "Texto", color: form.textColor },
               ].map((item) => (
                 <div key={item.label} className="space-y-1">
                   <div

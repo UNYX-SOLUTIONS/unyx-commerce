@@ -9,6 +9,7 @@ const sizes: Record<string, string> = {
   "2xl": "max-w-2xl",
   "3xl": "max-w-3xl",
   "4xl": "max-w-4xl",
+  screen: "max-w-[min(1480px,calc(100vw-2rem))]",
 };
 
 export interface ModalProps {

@@ -14,6 +14,7 @@ export const DEFAULT_HERO_PROPS: HeroProps = {
   mobileImageId: null,
   focalPoint: { x: 0.5, y: 0.5 },
   imageFit: "cover",
+  decorativeStar: true,
   cta: { label: "", target: { type: "none" } },
   backgroundColor: "#0f172a",
   gradient: {

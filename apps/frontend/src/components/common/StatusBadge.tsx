@@ -11,6 +11,12 @@ const styles: Record<string, string> = {
   "En uso": "border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400",
   "Cambios sin publicar":
     "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  "Cambios sin guardar":
+    "border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400",
+  "Guardando borrador…":
+    "border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400",
+  "Publicando cambios…":
+    "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
 };
 
 const dots: Record<string, string> = {
@@ -25,6 +31,9 @@ const dots: Record<string, string> = {
   Archivado: "bg-slate-400",
   "En uso": "bg-blue-500",
   "Cambios sin publicar": "bg-amber-500",
+  "Cambios sin guardar": "bg-blue-500",
+  "Guardando borrador…": "bg-blue-500",
+  "Publicando cambios…": "bg-emerald-500",
 };
 
 export interface StatusBadgeProps {

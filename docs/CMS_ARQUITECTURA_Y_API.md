@@ -25,7 +25,7 @@ solicitado para este proyecto:
 | Revisión | Historial inmutable; restaurar crea nueva revisión | Revisiones inmutables; restaurar copia bloques a una nueva versión en borrador | Alineado |
 | Contratos API | `/v1/admin/...`, `/v1/storefront/...` | Bajo el prefijo existente `/api`: `/api/v1/admin/...` y `/api/v1/storefront/...` | Compatible con el proxy actual `/api` |
 | Seguridad de edición | Sin HTML/JS/CSS arbitrario | Esquemas Zod strict, colores hex, URLs HTTPS, sin SVG/HTML/JS en uploads, nombres generados y validación MIME/magic bytes | Alineado |
-| Docker | Verificación real de contenedores | `docker compose config` válido; **no se pudo arrancar Docker** porque el daemon de Docker Desktop no estaba disponible en el entorno | Se verificará cuando Docker Desktop esté iniciado |
+| Docker | Verificación real de contenedores | **Validado** en Fase 3: Docker Desktop iniciado, stack completo levantado, migraciones/seed aplicados y persistencia verificada tras reinicio | Ver `docs/VALIDACION_CMS_HERO_PAO.md` |
 
 ### Notas operativas
 
@@ -35,8 +35,12 @@ solicitado para este proyecto:
   `SEED_CLIENT_ADMIN_PASSWORD` con valores propios y no versionados.
 - La migración nueva es `apps/backend/prisma/migrations/20261220010000_cms`.
 - El seed es idempotente: crea Pao Barzallo, su sitio activo, tema con paleta real
-  del piloto, menús de encabezado/pie y la página `inicio` publicada con el Hero
-  editable de referencia.
+  del piloto, menús de encabezado/pie, el asset WebP del Hero importado desde el
+  frontend de Pao y la página `inicio` publicada con el Hero editable de
+  referencia (incluido `decorativeStar`, degradado desactivado y foco `0,1`).
+- El backend de compose recibe `SEED_SUPERADMIN_PASSWORD` y
+  `SEED_CLIENT_ADMIN_PASSWORD` para que `pnpm seed:local` use las credenciales
+  definidas en `.env` y no las de demostración.
 
 ## 2. Propuesta visual de las ventanas CMS
 
@@ -67,16 +71,33 @@ CMS siempre envían `tenantId` + `siteId` y el backend valida la pertenencia.
   acciones: Páginas, Historial, Guardar borrador, Publicar.
 - **Panel izquierdo**: árbol de secciones del registro (Hero v1), indicador de
   visibilidad, subir/bajar, mostrar/ocultar, agregar sección Hero.
-- **Panel central**: vista previa real estilizada con el tema del sitio; selector
-  escritorio / tablet / móvil; las secciones ocultas se muestran como aviso y no
-  se renderizan en la vista pública.
+- **Panel central**: vista previa con el **renderer real del sitio** embebido
+  en un iframe con dimensiones virtuales por dispositivo (Escritorio 1440×900,
+  Tablet 768×1024, Móvil 390×844; configurables por renderer) y escala
+  proporcional (`transform: scale`) sin alterar los breakpoints internos. Recibe
+  el borrador mediante `postMessage` sin recargar el iframe; incluye zoom
+  reducir/aumentar/ajustar (fit por defecto), vista ampliada en `Modal`,
+  selección de sección por clic, bloqueo de navegación/CTAs, y paneles laterales
+  contraíbles. Las secciones ocultas se muestran como aviso y no se renderizan en
+  la vista pública. No existe una segunda implementación visual del Hero en
+  UNYX. Detalle en `docs/PREVIEW_EDITOR_CMS.md`.
 - **Panel derecho**: inspector tipado de propiedades del Hero: título,
   descripción, imagen principal y móvil (selección desde biblioteca o subida
-  rápida), punto focal X/Y, encuadre cover/contain, CTA (texto y destino
-  interno/externo), color de fondo, degradado (inicio, fin, ángulo) y
-  visibilidad.
-- **Publicación explícita**: guardar borrador crea una nueva revisión; publicar
-  solicita confirmación y actualiza la revisión pública de forma atómica.
+  rápida), punto focal X/Y, encuadre cover/contain, estrella decorativa
+  (`decorativeStar`), CTA (texto y destino interno/externo), color de fondo,
+  degradado (inicio, fin, ángulo) y visibilidad.
+- **Publicación directa y borrador independiente**: *Guardar borrador* crea una
+  revisión sin alterar el sitio público. *Publicar* abre el modal **Publicar
+  cambios** y, si hay cambios locales sin guardar, valida y guarda el borrador
+  automáticamente dentro de la misma transacción de publicación; si el borrador
+  ya coincide con lo guardado, reutiliza la revisión sin duplicarla. La
+  publicación es atómica, controla conflictos de versión (`expectedDraftRevisionId`)
+  y expone la nueva revisión en Storefront con nuevo ETag.
+- **Estados del editor**: *Cambios sin guardar*, *Cambios sin publicar*,
+  *Publicado*, *Guardando borrador…* y *Publicando cambios…*. Durante el
+  guardado/publicación se bloquean las acciones de edición y se evitan envíos
+  duplicados; cancelar el modal conserva los cambios locales sin guardar ni
+  publicar.
 - **Historial**: modal con versiones inmutables, autor, fecha, indicadores de
   borrador/publicada y acción *Restaurar como borrador* (crea nueva revisión).
 
@@ -170,15 +191,16 @@ Contrato de sección:
     "description": "La experiencia te acompaña en esta nueva aventura.",
     "desktopImageId": null,
     "mobileImageId": null,
-    "focalPoint": { "x": 0.4, "y": 0.45 },
+    "focalPoint": { "x": 0, "y": 1 },
     "imageFit": "cover",
+    "decorativeStar": true,
     "cta": {
       "label": "Agenda ya",
       "target": { "type": "section", "sectionKey": "asesorias" }
     },
     "backgroundColor": "#390c0e",
     "gradient": {
-      "enabled": true,
+      "enabled": false,
       "from": "#390c0e",
       "to": "#282322",
       "angle": 135
@@ -194,6 +216,8 @@ Reglas del registro (`apps/backend/src/modules/cms/blocks.ts`):
 - Esquemas estrictos (`.strict()`): campos extra como `rawHtml`, `css` o
   `script` fallan la validación.
 - Colores: solo `#RRGGBB`. Punto focal: 0..1. Encuadre: `cover|contain`.
+  `decorativeStar` es booleano y por compatibilidad su valor por defecto es
+  `true` cuando se omite.
 - CTA permitido: `none`, `section` (clave slug), `page` (slug existente del
   mismo sitio) o `external` (solo HTTPS). Se rechazan `javascript:`, `http:` y
   destinos cruzados.
@@ -222,14 +246,23 @@ validado/forzado para `CLIENT_ADMIN`. Errores: `{ error, code, details? }`.
 | POST | `/api/v1/admin/pages?siteId=` | Crea página borrador (`{ title, slug, template: "hero" \| "blank" }`) |
 | GET | `/api/v1/admin/pages/:id?siteId=` | Detalle: página, borrador, publicada, revisiones, assets |
 | PATCH | `/api/v1/admin/pages/:id?siteId=` | Actualiza título/slug |
-| PUT | `/api/v1/admin/pages/:id/draft?siteId=` | Guarda borrador `{ title?, blocks }` → nueva revisión |
-| POST | `/api/v1/admin/pages/:id/publish?siteId=` | Publica la revisión de borrador |
+| PUT | `/api/v1/admin/pages/:id/draft?siteId=` | Guarda borrador `{ title?, blocks, expectedDraftRevisionId? }` → nueva revisión |
+| POST | `/api/v1/admin/pages/:id/publish?siteId=` | Publica; body opcional `{ title?, blocks?, expectedDraftRevisionId? }`. Con `blocks` guarda y publica en una transacción; sin `blocks` publica la revisión de borrador existente. `409 PAGE_VERSION_CONFLICT` si el borrador cambió desde la carga. |
 | POST | `/api/v1/admin/pages/:id/archive?siteId=` | Archiva la página |
 | GET | `/api/v1/admin/pages/:id/revisions/:revisionId?siteId=` | Revisión específica con bloques y assets |
 | POST | `/api/v1/admin/pages/:id/revisions/:revisionId/restore?siteId=` | Restaura copiando a nueva revisión borrador |
 
 Respuesta de detalle (`PageDetailDto`): `page`, `draftRevision`,
 `publishedRevision`, `hasUnpublishedChanges`, `revisions[]`, `assets`.
+
+Publicar valida todos los campos con Zod y las referencias de imágenes/páginas
+antes de abrir la transacción; si algo falla responde `400 VALIDATION_ERROR`
+(con `details[]` de campos) o `400 INVALID_MEDIA_REFERENCE` /
+`INVALID_PAGE_REFERENCE`, sin crear revisiones ni alterar la versión publicada.
+La transacción usa aislamiento `Serializable`; los conflictos de concurrencia o
+de `expectedDraftRevisionId` devuelven `409 PAGE_VERSION_CONFLICT` y la
+publicación repetida de la misma revisión es idempotente (no crea una nueva ni
+cambia `publishedAt`).
 
 ### Administración — Multimedia
 
@@ -274,9 +307,14 @@ Tipografías permitidas: Fraunces, Manrope, Hanken Grotesk, Inter, Georgia.
 | GET | `/api/v1/storefront/sites/:siteKey/menus/:location` | Menú visible (`header` \| `footer`) |
 
 `:siteKey` acepta `Site.id`, `Site.slug` o `Site.domain`. El storefront nunca
-devuelve borradores, páginas archivadas, temas internos ni datos de otro sitio.
-Aún no se ha modificado el frontend público de Pao Barzallo; estos endpoints
-quedan listos para integración futura.
+devuelve borradores, páginas archivadas, secciones ocultas, temas internos ni
+datos de otro sitio. Los bloques se devuelven ordenados por posición y los
+assets referenciados vienen en `page.assets`. Las respuestas envían
+`Cache-Control: public, max-age=0, must-revalidate` y un `ETag` estable; si el
+cliente envía `If-None-Match` coincidente se responde `304 Not Modified`. La
+primera integración (solo Hero) con el frontend existente de Pao Barzallo está
+documentada en `docs/INTEGRACION_STOREFRONT_PAO.md`; producción sigue sin
+conectarse.
 
 ## 6. Seguridad y aislamiento
 
@@ -299,13 +337,26 @@ quedan listos para integración futura.
 - `tests/cmsPermissions.test.ts`: matriz de permisos CMS.
 - `tests/cmsBlocks.test.ts`: validación estricta del Hero, colores, URLs,
   medios, páginas destino, tema y menús.
-- `tests/cmsPages.test.ts`: borrador crea nueva revisión sin alterar la
-  publicada, publicación explícita, páginas archivadas y storefront solo publica.
+- `tests/cmsPages.test.ts`: borrador aislado, publicación directa transaccional
+  con cambios locales, reutilización de borrador guardado sin duplicar
+  revisiones, publicación idempotente, conflictos `PAGE_VERSION_CONFLICT`,
+  validación de referencias, páginas archivadas y storefront solo publica.
 - `apps/frontend/src/modules/cms/utils/hero.test.ts`: resolución de CTA,
   degradados, posición focal, selección de imagen móvil y colores.
+- `apps/frontend/src/modules/cms/utils/pageValidation.test.ts`: validación de
+  título/secciones y mensajes por campo para el editor.
+- `apps/frontend/src/modules/cms/preview/scale.test.ts`: presets virtuales,
+  overrides por renderer, escala fit, límites y pasos de zoom.
+- Frontend Pao Barzallo (`demos_unyx/.../paola_luxviajes_demo`): 12 pruebas
+  Vitest para mapeo Storefront/preview, `DemoHero`, ETag/304, deduplicación y
+  404.
+- Validación funcional real con Docker/API/navegador headless: ver
+  `docs/VALIDACION_CMS_HERO_PAO.md`, `docs/PUBLICACION_DIRECTA_CMS.md` y
+  `docs/PREVIEW_EDITOR_CMS.md`.
 
-Resultado esperado de la suite: backend 36 pruebas, frontend 8 pruebas, además de
-`lint`, `type-check` y `build` sin errores.
+Resultado de la suite actual: backend **44** pruebas, frontend UNYX **17**
+pruebas, frontend Pao **12** pruebas; `lint`, `type-check` y `build` sin
+errores.
 
 ## 8. Pendientes conocidos del CMS
 
@@ -313,4 +364,8 @@ Ver `docs/BACKLOG.md`. Los más relevantes: bloques adicionales del registro,
 recorte/optimización de imágenes y almacenamiento S3/MinIO, vista previa de
 versiones antiguas sin restaurar, borrador/publicación de menús, roles
 granulares (Editor CMS), auditoría detallada, RLS de PostgreSQL y conexión del
-frontend real de Pao Barzallo (fuera de alcance de esta fase).
+resto de secciones del frontend de Pao Barzallo (el Hero ya está conectado en
+entorno local/pruebas).
+
+## Selector de productos (Fase 5.1)
+Los inspectores dvisory y shop incorporan ProductSelector visual y guardan productId estable (además de slug heredado) validado por tenant/site. La tarjeta de Asesorías de visas permanece como acceso a categoría sin producto artificial.

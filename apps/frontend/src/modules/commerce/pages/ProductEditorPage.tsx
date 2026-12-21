@@ -1,0 +1,201 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Plus, Save, Send, Trash2, Upload } from "lucide-react";
+import PageHeader from "@/components/common/PageHeader";
+import Card from "@/components/common/Card";
+import ActionButton from "@/components/common/ActionButton";
+import InfoBadge from "@/components/common/InfoBadge";
+import Modal from "@/components/common/Modal";
+import LoadingSpinner from "@/components/common/LoadingSpinner";
+import MediaImagePicker from "@/modules/cms/components/MediaImagePicker";
+import { useCmsSite } from "@/modules/cms/hooks/useCmsSite";
+import { listMedia, uploadMedia } from "@/modules/cms/services/cmsService";
+import { useToast } from "@/hooks/useToast";
+import { getApiErrorMessage } from "@/utils/apiError";
+import type { MediaAssetDto } from "@unyx-commerce/shared-types";
+import ProductSelector from "../components/ProductSelector";
+import { createProduct, deleteDigitalAsset, getProduct, listCategories, listDigitalAssets, listProducts, publishProduct, updateProduct, uploadDigitalAsset, type CategoryDto, type ProductDto, type ProductInput } from "../services/commerceService";
+import { formatMoney } from "../utils/format";
+
+type Tab = "general" | "images" | "pricing" | "inventory" | "digital" | "related" | "seo" | "preview";
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: "general", label: "Información general" }, { id: "images", label: "Imágenes" }, { id: "pricing", label: "Precios" },
+  { id: "inventory", label: "Inventario y variantes" }, { id: "digital", label: "Archivo digital" },
+  { id: "related", label: "Productos relacionados" }, { id: "seo", label: "SEO" }, { id: "preview", label: "Previsualizar" },
+];
+const defaultInput: ProductInput = { name: "", slug: "", sku: "", type: "DIGITAL", shortDescription: "", description: "", primaryImageId: null, priceCents: null, compareAtPriceCents: null, currency: "USD", taxConfig: { taxable: true, taxClass: "standard" }, availability: "AVAILABLE", visible: true, featured: false, sortOrder: 0, attributes: {}, categoryIds: [], images: [], variants: [], relatedProductIds: [], seo: { title: "", description: "", ogImageMediaId: null, canonicalUrl: "", indexable: true } };
+const input = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-800 dark:bg-slate-900";
+const label = "block text-xs font-semibold text-slate-700 dark:text-slate-300";
+
+function toInput(p: ProductDto): ProductInput {
+  return { name: p.name, slug: p.slug, sku: p.sku, type: p.type, shortDescription: p.shortDescription, description: p.description, primaryImageId: p.primaryImageId, priceCents: p.priceCents, compareAtPriceCents: p.compareAtPriceCents, currency: p.currency, taxConfig: p.taxConfig, availability: p.availability, visible: p.visible, featured: p.featured, sortOrder: p.sortOrder, attributes: p.attributes ?? {}, categoryIds: p.categories?.map((c) => c.categoryId) ?? p.categoryIds ?? [], images: p.images.map((i) => ({ mediaAssetId: i.mediaAssetId, altText: i.altText })), variants: p.variants, relatedProductIds: p.relatedFrom?.map((r: { relatedProductId: string }) => r.relatedProductId) ?? p.relatedProductIds ?? [], seo: p.seo ?? { title: "", description: "", ogImageMediaId: null, canonicalUrl: "", indexable: true } };
+}
+
+export default function ProductEditorPage() {
+  const { id } = useParams<{ id: string }>();
+  const isNew = !id || id === "nuevo";
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { tenantId, siteId, ready } = useCmsSite();
+  const scope = useMemo(() => ({ tenantId: tenantId ?? "", siteId: siteId ?? "" }), [tenantId, siteId]);
+  const { showSuccess, showError } = useToast();
+  const [loading, setLoading] = useState(!isNew);
+  const [saving, setSaving] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
+  const [product, setProduct] = useState<ProductDto | null>(null);
+  const [form, setForm] = useState<ProductInput>(defaultInput);
+  const [tab, setTab] = useState<Tab>((searchParams.get("tab") as Tab) || "general");
+  const [media, setMedia] = useState<MediaAssetDto[]>([]);
+  const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [allProducts, setAllProducts] = useState<ProductDto[]>([]);
+  const [assets, setAssets] = useState<NonNullable<ProductDto["digitalAssets"]>>([]);
+  const [assetMeta, setAssetMeta] = useState({ maxDownloads: "", accessPeriodDays: "" });
+  const [uploadingAsset, setUploadingAsset] = useState(false);
+  const [relatedSelectorOpen, setRelatedSelectorOpen] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!ready) return;
+    try {
+      setLoading(true);
+      const [mediaList, cats, list] = await Promise.all([listMedia(scope, { kind: "IMAGE" }), listCategories(scope), listProducts(scope, { pageSize: 100 })]);
+      setMedia(mediaList); setCategories(cats); setAllProducts(list.data);
+      if (!isNew && id) {
+        const p = await getProduct(scope, id);
+        setProduct(p); setForm(toInput(p));
+        setAssets(await listDigitalAssets(scope, id));
+      }
+    } catch (e) { showError(getApiErrorMessage(e, "No fue posible cargar el producto.")); }
+    finally { setLoading(false); }
+  }, [ready, scope, isNew, id, showError]);
+  useEffect(() => { void load(); }, [load]);
+
+  const validate = () => {
+    if (!form.name.trim()) return "El nombre es obligatorio.";
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug)) return "El slug solo permite minúsculas, números y guiones.";
+    if (form.priceCents != null && form.priceCents < 0) return "El precio no puede ser negativo.";
+    if (form.type === "DIGITAL" && form.availability === "AVAILABLE" && form.priceCents == null) return "Un producto digital disponible debe tener precio confirmado; usa Próximamente o define el precio.";
+    return "";
+  };
+  const saveDraft = async () => {
+    const err = validate(); if (err) { showError(err); return null; }
+    try {
+      setSaving(true);
+      const saved = isNew ? await createProduct(scope, form) : await updateProduct(scope, id!, form);
+      setProduct(saved); setForm(toInput(saved)); showSuccess("Borrador guardado sin exponer cambios al catálogo público.");
+      if (isNew) navigate(`/comercio/productos/${saved.id}`, { replace: true });
+      return saved;
+    } catch (e) { showError(getApiErrorMessage(e, "No fue posible guardar el producto.")); return null; }
+    finally { setSaving(false); }
+  };
+  const doPublish = async () => {
+    const err = validate(); if (err) { showError(err); setConfirmPublish(false); return; }
+    try {
+      setPublishing(true);
+      let targetId = id;
+      if (isNew) { const saved = await createProduct(scope, form); targetId = saved.id; }
+      const published = await publishProduct(scope, targetId!, isNew ? undefined : form);
+      setProduct(published); setForm(toInput(published)); setConfirmPublish(false);
+      showSuccess("Producto publicado correctamente en el catálogo.");
+      if (isNew) navigate(`/comercio/productos/${published.id}`, { replace: true });
+    } catch (e) { showError(getApiErrorMessage(e, "No fue posible publicar el producto.")); }
+    finally { setPublishing(false); }
+  };
+  const uploadImage = async (file: File) => { try { const asset = await uploadMedia(scope, file, ""); setMedia((m) => [asset, ...m]); return asset.id; } catch (e) { showError(getApiErrorMessage(e, "No se pudo subir la imagen.")); return null; } };
+  const handleAssetUpload = async (file: File | undefined) => { if (!file || !id) { if (!file) return; } try { setUploadingAsset(true); await uploadDigitalAsset(scope, id!, file!, { maxDownloads: assetMeta.maxDownloads ? Number(assetMeta.maxDownloads) : undefined, accessPeriodDays: assetMeta.accessPeriodDays ? Number(assetMeta.accessPeriodDays) : undefined }); setAssets(await listDigitalAssets(scope, id!)); showSuccess("Archivo digital privado cargado."); } catch (e) { showError(getApiErrorMessage(e, "No fue posible cargar el archivo privado.")); } finally { setUploadingAsset(false); } };
+
+  if (!ready) return <Card className="p-6">Selecciona un sitio.</Card>;
+  if (loading) return <div className="flex justify-center py-16"><LoadingSpinner size="md" /></div>;
+  if (tab === "preview") return <div className="space-y-4"><PageHeader title="Previsualizar producto" subtitle={form.name || "Borrador"} action={<ActionButton variant="secondary" size="sm" onClick={() => setTab("general")}><ArrowLeft className="h-3.5 w-3.5" />Volver</ActionButton>} /><Card className="space-y-3 p-6"><InfoBadge variant="info">Vista previa del borrador. No modifica el catálogo público.</InfoBadge><h1 className="font-display text-3xl font-bold">{form.name}</h1><p className="text-sm text-slate-500">{form.shortDescription}</p><p className="whitespace-pre-wrap text-sm">{form.description}</p><p className="text-lg font-semibold">{formatMoney(form.priceCents, form.currency)}</p><p className="text-xs text-slate-500">Tipo: {form.type} · Disponibilidad: {form.availability}</p></Card></div>;
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title={isNew ? "Nuevo producto" : form.name || "Producto"} subtitle={product ? `Estado: ${product.status}${product.hasUnpublishedChanges ? " · cambios sin publicar" : ""}` : "Borrador"}
+        action={<div className="flex flex-wrap gap-2"><Link to="/comercio/productos"><ActionButton size="sm" variant="secondary"><ArrowLeft className="h-3.5 w-3.5" />Volver</ActionButton></Link><ActionButton size="sm" variant="secondary" onClick={() => void saveDraft()} disabled={saving || publishing}><Save className="h-3.5 w-3.5" />{saving ? "Guardando…" : "Guardar borrador"}</ActionButton><ActionButton size="sm" variant="success" onClick={() => setConfirmPublish(true)} disabled={saving || publishing}><Send className="h-3.5 w-3.5" />Publicar</ActionButton></div>} />
+      <div className="flex flex-wrap gap-1 border-b border-slate-200 pb-2 dark:border-slate-800">
+        {TABS.filter((t) => {
+          if (t.id === "digital") return form.type === "DIGITAL";
+          if (t.id === "inventory") return form.type === "PHYSICAL" || form.type === "BOOKABLE_SERVICE" || form.type === "SERVICE";
+          return true;
+        }).map((t) => <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${tab === t.id ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>{t.label}</button>)}
+      </div>
+
+      <Card hover={false} className="space-y-4 p-5">
+        {tab === "general" && <>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div><label className={label}>Nombre *</label><input className={input} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+            <div><label className={label}>Slug *</label><input className={input} value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} /></div>
+            <div><label className={label}>SKU / código interno</label><input className={input} value={form.sku ?? ""} onChange={(e) => setForm({ ...form, sku: e.target.value || null })} /></div>
+            <div><label className={label}>Tipo de producto</label><select className={input} value={form.type} onChange={(e) => { const type = e.target.value as ProductInput["type"]; setForm({ ...form, type, availability: type === "PHYSICAL" && form.availability === "AVAILABLE" ? "AVAILABLE" : form.availability }); }}><option value="DIGITAL">Digital</option><option value="PHYSICAL">Físico</option><option value="SERVICE">Servicio</option><option value="BOOKABLE_SERVICE">Servicio con reserva</option></select></div>
+            <div><label className={label}>Disponibilidad comercial</label><select className={input} value={form.availability} onChange={(e) => setForm({ ...form, availability: e.target.value as ProductInput["availability"] })}><option value="AVAILABLE">Disponible</option><option value="COMING_SOON">Próximamente</option><option value="OUT_OF_STOCK">Agotado</option><option value="UNAVAILABLE">No disponible</option></select></div>
+            <div><label className={label}>Orden de presentación</label><input type="number" min={0} className={input} value={form.sortOrder} onChange={(e) => setForm({ ...form, sortOrder: Number(e.target.value) })} /></div>
+          </div>
+          <div><label className={label}>Descripción corta</label><textarea className={input} rows={2} value={form.shortDescription} onChange={(e) => setForm({ ...form, shortDescription: e.target.value })} /></div>
+          <div><label className={label}>Descripción completa</label><textarea className={input} rows={6} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div><label className={label}>Categorías</label><div className="max-h-40 space-y-1 overflow-auto rounded-lg border p-2 dark:border-slate-800">{categories.map((c) => <label key={c.id} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.categoryIds.includes(c.id)} onChange={(e) => setForm({ ...form, categoryIds: e.target.checked ? [...form.categoryIds, c.id] : form.categoryIds.filter((x) => x !== c.id) })} />{c.name} {c.status !== "PUBLISHED" ? "(borrador)" : ""}</label>)}</div></div>
+            <div className="space-y-2"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.visible} onChange={(e) => setForm({ ...form, visible: e.target.checked })} />Visible en catálogo</label><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.featured} onChange={(e) => setForm({ ...form, featured: e.target.checked })} />Producto destacado</label></div>
+          </div>
+        </>}
+
+        {tab === "images" && <>
+          <MediaImagePicker label="Imagen principal" value={form.primaryImageId} media={media} onChange={(v) => setForm({ ...form, primaryImageId: v })} onUpload={uploadImage} />
+          <div className="space-y-2"><div className="flex items-center justify-between"><label className={label}>Galería de imágenes</label><ActionButton size="sm" variant="secondary" onClick={() => { const first = media.find((m) => !form.images.some((i) => i.mediaAssetId === m.id) && m.id !== form.primaryImageId); if (first) setForm({ ...form, images: [...form.images, { mediaAssetId: first.id, altText: first.altText || "" }] }); }}><Plus className="h-3.5 w-3.5" />Agregar imagen</ActionButton></div>
+            {form.images.map((img, i) => <div key={`${img.mediaAssetId}-${i}`} className="flex items-center gap-2 rounded border p-2 text-xs dark:border-slate-800"><MediaImagePicker label={`Imagen ${i + 1}`} value={img.mediaAssetId} media={media} onChange={(v) => { const next = [...form.images]; if (v) next[i] = { ...img, mediaAssetId: v }; else next.splice(i, 1); setForm({ ...form, images: next }); }} onUpload={uploadImage} /><input className={input} placeholder="Texto alternativo" value={img.altText} onChange={(e) => { const next = [...form.images]; next[i] = { ...img, altText: e.target.value }; setForm({ ...form, images: next }); }} /><button type="button" onClick={() => setForm({ ...form, images: form.images.filter((_, idx) => idx !== i) })} className="text-rose-600"><Trash2 className="h-4 w-4" /></button></div>)}
+          </div>
+        </>}
+
+        {tab === "pricing" && <>
+          <InfoBadge variant="info">Los precios se guardan en centavos (unidades menores) para evitar errores de punto flotante. La configuración fiscal queda preparada; el cálculo de impuestos no forma parte de esta fase.</InfoBadge>
+          <div className="grid gap-4 md:grid-cols-3">
+            <div><label className={label}>Precio regular (centavos)</label><input type="number" min={0} className={input} value={form.priceCents ?? ""} onChange={(e) => setForm({ ...form, priceCents: e.target.value === "" ? null : Number(e.target.value) })} placeholder="Ej. 2400 = $24.00" /></div>
+            <div><label className={label}>Precio promocional (opcional)</label><input type="number" min={0} className={input} value={form.compareAtPriceCents ?? ""} onChange={(e) => setForm({ ...form, compareAtPriceCents: e.target.value === "" ? null : Number(e.target.value) })} /></div>
+            <div><label className={label}>Moneda</label><input className={input} maxLength={3} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} /></div>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div><label className={label}>Tratamiento fiscal</label><select className={input} value={form.taxConfig?.taxable ? "taxable" : "exempt"} onChange={(e) => setForm({ ...form, taxConfig: { taxable: e.target.value === "taxable", taxClass: e.target.value === "taxable" ? "standard" : "exempt" } })}><option value="taxable">Gravable (clase estándar)</option><option value="exempt">Exento / no gravable</option></select></div>
+            <div><label className={label}>Clase fiscal configurable</label><input className={input} value={form.taxConfig?.taxClass ?? "standard"} onChange={(e) => setForm({ ...form, taxConfig: { ...(form.taxConfig ?? { taxable: true, taxClass: "standard" }), taxClass: e.target.value } })} /></div><div><label className={label}>Tarifa fiscal (puntos base, 1500 = 15%)</label><input type="number" min={0} max={10000} className={input} value={(form.taxConfig as { taxRateBps?: number | null } | null)?.taxRateBps ?? ""} onChange={(e) => setForm({ ...form, taxConfig: { ...(form.taxConfig ?? { taxable: true, taxClass: "standard" }), taxRateBps: e.target.value === "" ? null : Number(e.target.value) } })} /></div><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean((form.taxConfig as { pricesIncludeTax?: boolean } | null)?.pricesIncludeTax)} onChange={(e) => setForm({ ...form, taxConfig: { ...(form.taxConfig ?? { taxable: true, taxClass: "standard" }), pricesIncludeTax: e.target.checked } })} />El precio publicado incluye impuestos</label>
+          </div>
+          {form.priceCents == null && <InfoBadge variant="warning">Precio pendiente: el producto puede mostrarse como Próximamente, pero no será comprable como si costara cero.</InfoBadge>}
+        </>}
+
+        {tab === "inventory" && <>
+          {form.type === "PHYSICAL" && <>
+            <InfoBadge variant="info">Producto físico: inventario, SKU y variantes. El cálculo de envíos queda para una fase posterior.</InfoBadge>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div><label className={label}>Peso (gramos)</label><input type="number" min={0} className={input} value={Number((form.attributes.physical as { weightGrams?: number } | undefined)?.weightGrams ?? "") || ""} onChange={(e) => setForm({ ...form, attributes: { ...form.attributes, physical: { ...(form.attributes.physical as object ?? {}), weightGrams: e.target.value ? Number(e.target.value) : null } } })} /></div>
+              <div className="grid grid-cols-3 gap-2">{(['lengthCm','widthCm','heightCm'] as const).map((k) => <div key={k}><label className={label}>{k === "lengthCm" ? "Largo cm" : k === "widthCm" ? "Ancho cm" : "Alto cm"}</label><input type="number" min={0} className={input} value={Number((form.attributes.physical as Record<string, number | null> | undefined)?.[k] ?? "") || ""} onChange={(e) => setForm({ ...form, attributes: { ...form.attributes, physical: { ...(form.attributes.physical as object ?? {}), [k]: e.target.value ? Number(e.target.value) : null } } })} /></div>)}</div>
+            </div>
+          </>}
+          {form.type === "BOOKABLE_SERVICE" && <InfoBadge variant="info">Servicio con reserva: duración y modalidad se conservan como atributos preparados para el futuro módulo de Servicios; no se duplican precios en reservas.</InfoBadge>}
+          {form.type === "BOOKABLE_SERVICE" && <div className="grid gap-4 md:grid-cols-2"><div><label className={label}>Duración (minutos)</label><input type="number" min={0} className={input} value={Number(form.attributes.durationMinutes ?? "") || ""} onChange={(e) => setForm({ ...form, attributes: { ...form.attributes, durationMinutes: e.target.value ? Number(e.target.value) : null } })} /></div><div><label className={label}>Modalidad</label><select className={input} value={String((form.attributes.modalities as string[] | undefined)?.[0] ?? "Virtual")} onChange={(e) => setForm({ ...form, attributes: { ...form.attributes, modalities: [e.target.value] } })}><option>Virtual</option><option>Presencial</option></select></div></div>}
+          {form.type === "PHYSICAL" && <div className="space-y-2"><div className="flex items-center justify-between"><label className={label}>Variantes</label><ActionButton size="sm" variant="secondary" onClick={() => setForm({ ...form, variants: [...form.variants, { name: "", sku: null, priceCents: null, stock: 0, attributes: {} }] })}><Plus className="h-3.5 w-3.5" />Agregar variante</ActionButton></div>
+            {form.variants.map((v, i) => <div key={i} className="grid gap-2 rounded border p-2 md:grid-cols-4 dark:border-slate-800"><input className={input} placeholder="Nombre variante" value={v.name} onChange={(e) => { const n = [...form.variants]; n[i] = { ...v, name: e.target.value }; setForm({ ...form, variants: n }); }} /><input className={input} placeholder="SKU" value={v.sku ?? ""} onChange={(e) => { const n = [...form.variants]; n[i] = { ...v, sku: e.target.value || null }; setForm({ ...form, variants: n }); }} /><input type="number" className={input} placeholder="Stock" value={v.stock ?? ""} onChange={(e) => { const n = [...form.variants]; n[i] = { ...v, stock: e.target.value ? Number(e.target.value) : null }; setForm({ ...form, variants: n }); }} /><button type="button" className="text-rose-600" onClick={() => setForm({ ...form, variants: form.variants.filter((_, idx) => idx !== i) })}><Trash2 className="h-4 w-4" /></button></div>)}
+          </div>}
+          {form.type !== "PHYSICAL" && form.type !== "BOOKABLE_SERVICE" && <p className="text-sm text-slate-500">Este tipo de producto no requiere inventario físico ni configuración de reservas.</p>}
+        </>}
+
+        {tab === "digital" && <>
+          <InfoBadge variant="info">Archivos privados: no se exponen en la API Storefront ni tienen URL pública. Solo administradores autorizados pueden descargarlos hasta implementar pedidos y pagos.</InfoBadge>
+          {isNew ? <p className="text-sm text-slate-500">Guarda primero el producto para cargar su archivo digital privado.</p> : <div className="space-y-3">
+            <div className="grid gap-3 md:grid-cols-3"><div><label className={label}>Límite de descargas (futuro)</label><input type="number" min={0} className={input} value={assetMeta.maxDownloads} onChange={(e) => setAssetMeta({ ...assetMeta, maxDownloads: e.target.value })} /></div><div><label className={label}>Días de acceso (futuro)</label><input type="number" min={0} className={input} value={assetMeta.accessPeriodDays} onChange={(e) => setAssetMeta({ ...assetMeta, accessPeriodDays: e.target.value })} /></div><label className={`flex cursor-pointer items-center justify-center rounded-lg border border-dashed px-3 py-2 text-xs font-semibold ${uploadingAsset ? "opacity-50" : ""}`}><Upload className="mr-2 h-3.5 w-3.5" />{uploadingAsset ? "Cargando…" : "Cargar archivo" }<input type="file" className="hidden" accept=".pdf,.zip,.docx,.xlsx,.pptx,.epub,.txt" onChange={(e) => void handleAssetUpload(e.target.files?.[0])} /></label></div>
+            {assets.length === 0 ? <InfoBadge variant="warning">Archivo digital pendiente de carga. No se ha generado ningún PDF comercial automáticamente.</InfoBadge> : <div className="space-y-2">{assets.map((a) => <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-xs dark:border-slate-800"><span><strong>{a.originalName}</strong> · {a.mimeType} · {(a.sizeBytes / 1024).toFixed(1)} KB · v{a.version} {a.active ? "(activo)" : "(histórico)"}</span><div className="flex gap-2"><a className="text-blue-600 underline" href={`/api/v1/admin/commerce/products/${id}/assets/${a.id}/download?siteId=${siteId}&tenantId=${tenantId}&token=${localStorage.getItem("unyx_commerce_token") ?? ""}`} target="_blank" rel="noreferrer">Descargar (admin)</a><button type="button" className="text-rose-600" onClick={async () => { if (!id) return; await deleteDigitalAsset(scope, id, a.id); setAssets(await listDigitalAssets(scope, id)); }}>Eliminar</button></div></div>)}</div>}
+          </div>}
+        </>}
+
+        {tab === "related" && <div className="space-y-3"><div className="flex items-center justify-between"><p className="text-xs text-slate-500">Productos relacionados (orden de presentación). Se excluyen duplicados, el propio producto y referencias de otros clientes.</p><ActionButton size="sm" variant="secondary" onClick={() => setRelatedSelectorOpen(true)}><Plus className="h-3.5 w-3.5" />Seleccionar relacionados</ActionButton></div>{form.relatedProductIds.length === 0 ? <InfoBadge variant="info">Sin productos relacionados.</InfoBadge> : form.relatedProductIds.map((rid, index) => { const rel = allProducts.find((x) => x.id === rid); const move = (dir: -1 | 1) => { const arr = [...form.relatedProductIds]; const j = index + dir; if (j < 0 || j >= arr.length) return; [arr[index], arr[j]] = [arr[j]!, arr[index]!]; setForm({ ...form, relatedProductIds: arr }); }; return <div key={rid} className="flex items-center justify-between gap-2 rounded border p-2 text-xs dark:border-slate-800"><span><strong>{rel?.name ?? rid}</strong> · {rel?.type} · {rel?.status}</span><div className="flex gap-1"><button type="button" aria-label={`Subir relacionado ${index + 1}`} disabled={index === 0} onClick={() => move(-1)} className="rounded border px-1 disabled:opacity-30">↑</button><button type="button" aria-label={`Bajar relacionado ${index + 1}`} disabled={index === form.relatedProductIds.length - 1} onClick={() => move(1)} className="rounded border px-1 disabled:opacity-30">↓</button><button type="button" aria-label={`Quitar relacionado ${index + 1}`} onClick={() => setForm({ ...form, relatedProductIds: form.relatedProductIds.filter((x) => x !== rid) })} className="rounded border px-1 text-rose-600">×</button></div></div>; })}<ProductSelector open={relatedSelectorOpen} onClose={() => setRelatedSelectorOpen(false)} selectedIds={form.relatedProductIds} excludeIds={id ? [id] : []} onConfirm={(ids) => setForm({ ...form, relatedProductIds: [...new Set(ids.filter((x) => x !== id))] })} title="Seleccionar productos relacionados" /></div>}
+
+        {tab === "seo" && <div className="space-y-3">
+          <div><label className={label}>Título SEO</label><input className={input} value={form.seo?.title ?? ""} onChange={(e) => setForm({ ...form, seo: { ...(form.seo ?? { title: "", description: "", ogImageMediaId: null, canonicalUrl: "", indexable: true }), title: e.target.value } })} /></div>
+          <div><label className={label}>Meta descripción</label><textarea className={input} rows={3} value={form.seo?.description ?? ""} onChange={(e) => setForm({ ...form, seo: { ...(form.seo ?? { title: "", description: "", ogImageMediaId: null, canonicalUrl: "", indexable: true }), description: e.target.value } })} /></div>
+          <div><label className={label}>URL canónica</label><input className={input} value={form.seo?.canonicalUrl ?? ""} onChange={(e) => setForm({ ...form, seo: { ...(form.seo ?? { title: "", description: "", ogImageMediaId: null, canonicalUrl: "", indexable: true }), canonicalUrl: e.target.value } })} /></div>
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.seo?.indexable ?? true} onChange={(e) => setForm({ ...form, seo: { ...(form.seo ?? { title: "", description: "", ogImageMediaId: null, canonicalUrl: "", indexable: true }), indexable: e.target.checked } })} />Permitir indexación</label>
+        </div>}
+      </Card>
+
+      <Modal open={confirmPublish} onClose={() => !publishing && setConfirmPublish(false)} title="Publicar producto" size="md">
+        <div className="space-y-4"><p className="text-sm font-semibold">¿Publicar los cambios de este producto en el catálogo público?</p><p className="text-sm text-slate-600 dark:text-slate-400">Si hay un borrador guardado, se publicará exactamente su estado actual; las modificaciones locales se guardarán y publicarán automáticamente. Podrás seguir editando luego sin exponer cambios incompletos.</p><div className="flex justify-end gap-2"><ActionButton variant="secondary" onClick={() => setConfirmPublish(false)} disabled={publishing}>Cancelar</ActionButton><ActionButton variant="success" onClick={() => void doPublish()} disabled={publishing}><Send className="h-3.5 w-3.5" />{publishing ? "Publicando…" : "Publicar ahora"}</ActionButton></div></div>
+      </Modal>
+    </div>
+  );
+}

@@ -22,6 +22,16 @@ const IdentityVisualPage = lazy(
   () => import("@/modules/cms/pages/IdentityVisualPage")
 );
 const MenusPage = lazy(() => import("@/modules/cms/pages/MenusPage"));
+const GlobalesPage = lazy(() => import("@/modules/cms/pages/GlobalesPage"));
+const ProductsPage = lazy(() => import("@/modules/commerce/pages/ProductsPage"));
+const ProductEditorPage = lazy(() => import("@/modules/commerce/pages/ProductEditorPage"));
+const CategoriesPage = lazy(() => import("@/modules/commerce/pages/CategoriesPage"));
+const CustomersPage = lazy(() => import("@/modules/commerce/pages/CustomersPage"));
+const OrdersPage = lazy(() => import("@/modules/commerce/pages/OrdersPage"));
+const OrderDetailPage = lazy(() => import("@/modules/commerce/pages/OrderDetailPage"));
+const PaymentsPage = lazy(() => import("@/modules/commerce/pages/PaymentsPage"));
+const PaymentDetailPage = lazy(() => import("@/modules/commerce/pages/PaymentDetailPage"));
+const NotificationsPage = lazy(() => import("@/modules/commerce/pages/NotificationsPage"));
 const NotFoundPage = lazy(() => import("@/modules/errors/pages/NotFoundPage"));
 
 function withSuspense(Component: LazyExoticComponent<ComponentType>) {
@@ -90,49 +100,19 @@ export const router = createBrowserRouter([
         element: withSuspense(MenusPage),
       },
       {
+        path: "sitio-web/globales",
+        element: withSuspense(GlobalesPage),
+      },
+      {
         path: "sitio-web/identidad-visual",
         element: withSuspense(IdentityVisualPage),
       },
-      {
-        path: "comercio/productos",
-        element: (
-          <ModulePlaceholderPage
-            title="Productos"
-            group="Comercio"
-            description="Catálogo de productos físicos y digitales."
-          />
-        ),
-      },
-      {
-        path: "comercio/categorias",
-        element: (
-          <ModulePlaceholderPage
-            title="Categorías"
-            group="Comercio"
-            description="Organización del catálogo en categorías y colecciones."
-          />
-        ),
-      },
-      {
-        path: "comercio/pedidos",
-        element: (
-          <ModulePlaceholderPage
-            title="Pedidos"
-            group="Comercio"
-            description="Gestión de pedidos y su seguimiento."
-          />
-        ),
-      },
-      {
-        path: "comercio/clientes",
-        element: (
-          <ModulePlaceholderPage
-            title="Clientes"
-            group="Comercio"
-            description="Directorio de clientes del comercio del cliente."
-          />
-        ),
-      },
+      { path: "comercio/productos", element: withSuspense(ProductsPage) },
+      { path: "comercio/productos/:id", element: withSuspense(ProductEditorPage) },
+      { path: "comercio/categorias", element: withSuspense(CategoriesPage) },
+      { path: "comercio/pedidos", element: withSuspense(OrdersPage) },
+      { path: "comercio/pedidos/:id", element: withSuspense(OrderDetailPage) },
+      { path: "comercio/clientes", element: withSuspense(CustomersPage) },
       {
         path: "comercio/cupones",
         element: (
@@ -143,16 +123,8 @@ export const router = createBrowserRouter([
           />
         ),
       },
-      {
-        path: "comercio/pagos",
-        element: (
-          <ModulePlaceholderPage
-            title="Pagos"
-            group="Comercio"
-            description="Configuración y seguimiento de pagos y pasarelas."
-          />
-        ),
-      },
+      { path: "comercio/pagos", element: withSuspense(PaymentsPage) },
+      { path: "comercio/pagos/:id", element: withSuspense(PaymentDetailPage) },
       {
         path: "reservas/calendario",
         element: (
@@ -183,16 +155,7 @@ export const router = createBrowserRouter([
           />
         ),
       },
-      {
-        path: "gestion/notificaciones",
-        element: (
-          <ModulePlaceholderPage
-            title="Notificaciones"
-            group="Gestión"
-            description="Gestión de notificaciones del sistema y del cliente."
-          />
-        ),
-      },
+      { path: "gestion/notificaciones", element: withSuspense(NotificationsPage) },
       {
         path: "gestion/reportes",
         element: (

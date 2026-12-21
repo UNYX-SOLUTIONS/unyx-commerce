@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { HeroBlockInput, HeroPropsInput } from "@unyx-commerce/shared-schemas";
+import type {
+  CmsBlockInput,
+  HeroBlockInput,
+  HeroPropsInput,
+} from "@unyx-commerce/shared-schemas";
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../middleware/errorHandler.js";
 
@@ -16,15 +20,17 @@ export const DEFAULT_HERO_PROPS: HeroPropsInput = {
   mobileImageId: null,
   focalPoint: { x: 0.5, y: 0.5 },
   imageFit: "cover",
+  decorativeStar: true,
   cta: { label: "", target: { type: "none" } },
   backgroundColor: "#0f172a",
-  gradient: {
-    enabled: false,
-    from: "#0f172a",
-    to: "#1e293b",
-    angle: 135,
-  },
+  gradient: { enabled: false, from: "#0f172a", to: "#1e293b", angle: 135 },
 };
+
+type AnyBlock = CmsBlockInput;
+
+function ctaSlugs(target: { type: string; slug?: string }): string[] {
+  return target.type === "page" && target.slug ? [target.slug] : [];
+}
 
 /**
  * Registro de componentes editables. Cada tipo y versión tiene su esquema Zod
@@ -35,14 +41,77 @@ export const BLOCK_REGISTRY = {
     type: "hero",
     schemaVersion: 1,
     label: "Hero",
-    mediaIds: (block: HeroBlockInput): string[] =>
-      [block.props.desktopImageId, block.props.mobileImageId].filter(
-        (id): id is string => Boolean(id)
-      ),
-    pageSlugs: (block: HeroBlockInput): string[] =>
-      block.props.cta.target.type === "page" ? [block.props.cta.target.slug] : [],
+    mediaIds: (b: Extract<AnyBlock, { type: "hero" }>) =>
+      [b.props.desktopImageId, b.props.mobileImageId].filter(Boolean) as string[],
+    pageSlugs: (b: Extract<AnyBlock, { type: "hero" }>) => ctaSlugs(b.props.cta.target),
+  },
+  wordsBar: {
+    type: "wordsBar",
+    schemaVersion: 1,
+    label: "Barra de palabras",
+    mediaIds: (_b: Extract<AnyBlock, { type: "wordsBar" }>) => [] as string[],
+    pageSlugs: (_b: Extract<AnyBlock, { type: "wordsBar" }>) => [] as string[],
+  },
+  about: {
+    type: "about",
+    schemaVersion: 1,
+    label: "Sobre mí",
+    mediaIds: (b: Extract<AnyBlock, { type: "about" }>) =>
+      [b.props.primaryImageId, b.props.secondaryImageId].filter(Boolean) as string[],
+    pageSlugs: (b: Extract<AnyBlock, { type: "about" }>) => ctaSlugs(b.props.cta.target),
+  },
+  advisory: {
+    type: "advisory",
+    schemaVersion: 1,
+    label: "Asesorías",
+    mediaIds: (b: Extract<AnyBlock, { type: "advisory" }>) =>
+      b.props.services
+        .map((s) => s.imageMediaId)
+        .filter(Boolean) as string[],
+    pageSlugs: (_b: Extract<AnyBlock, { type: "advisory" }>) => [] as string[],
+    productIds: (b: Extract<AnyBlock, { type: "advisory" }>) =>
+      b.props.services.map((s) => s.productId).filter(Boolean) as string[],
+  },
+  shop: {
+    type: "shop",
+    schemaVersion: 1,
+    label: "Shop",
+    mediaIds: (b: Extract<AnyBlock, { type: "shop" }>) =>
+      b.props.guides.map((g) => g.imageMediaId).filter(Boolean) as string[],
+    pageSlugs: (b: Extract<AnyBlock, { type: "shop" }>) => ctaSlugs(b.props.cta.target),
+    productIds: (b: Extract<AnyBlock, { type: "shop" }>) =>
+      b.props.guides.map((g) => g.productId).filter(Boolean) as string[],
+  },
+  newsletter: {
+    type: "newsletter",
+    schemaVersion: 1,
+    label: "Contacto / Newsletter",
+    mediaIds: (_b: Extract<AnyBlock, { type: "newsletter" }>) => [] as string[],
+    pageSlugs: (_b: Extract<AnyBlock, { type: "newsletter" }>) => [] as string[],
+  },
+  legalDocument: {
+    type: "legalDocument",
+    schemaVersion: 1,
+    label: "Documento legal",
+    mediaIds: (_b: Extract<AnyBlock, { type: "legalDocument" }>) => [] as string[],
+    pageSlugs: (_b: Extract<AnyBlock, { type: "legalDocument" }>) => [] as string[],
+  },
+  pageIntro: {
+    type: "pageIntro",
+    schemaVersion: 1,
+    label: "Introducción editorial",
+    mediaIds: (b: Extract<AnyBlock, { type: "pageIntro" }>) =>
+      [b.props.imageMediaId].filter(Boolean) as string[],
+    pageSlugs: (b: Extract<AnyBlock, { type: "pageIntro" }>) => [
+      ...ctaSlugs(b.props.primaryCta.target),
+      ...ctaSlugs(b.props.secondaryCta.target),
+    ],
   },
 } as const;
+
+export function blockLabel(type: AnyBlock["type"]): string {
+  return BLOCK_REGISTRY[type as keyof typeof BLOCK_REGISTRY]?.label ?? type;
+}
 
 export function createHeroBlock(
   position = 0,
@@ -64,42 +133,47 @@ export function createHeroBlock(
   };
 }
 
-export function normalizeBlocks(blocks: HeroBlockInput[]): HeroBlockInput[] {
+export function normalizeBlocks(blocks: CmsBlockInput[]): CmsBlockInput[] {
   return [...blocks]
     .sort((a, b) => a.position - b.position)
     .map((block, index) => ({ ...block, position: index }));
 }
 
-export function extractMediaIds(blocks: HeroBlockInput[]): string[] {
+export function extractMediaIds(blocks: CmsBlockInput[]): string[] {
   const ids = new Set<string>();
   for (const block of blocks) {
     const handler = BLOCK_REGISTRY[block.type];
     if (!handler) continue;
-    for (const id of handler.mediaIds(block)) ids.add(id);
+    for (const id of handler.mediaIds(block as never)) ids.add(id);
   }
   return [...ids];
 }
 
-export function extractPageTargetSlugs(blocks: HeroBlockInput[]): string[] {
+export function extractProductIds(blocks: CmsBlockInput[]): string[] {
+  const ids = new Set<string>();
+  for (const block of blocks) {
+    const handler = BLOCK_REGISTRY[block.type] as { productIds?: (b: never) => string[] };
+    if (!handler?.productIds) continue;
+    for (const id of handler.productIds(block as never)) ids.add(id);
+  }
+  return [...ids];
+}
+
+export function extractPageTargetSlugs(blocks: CmsBlockInput[]): string[] {
   const slugs = new Set<string>();
   for (const block of blocks) {
     const handler = BLOCK_REGISTRY[block.type];
     if (!handler) continue;
-    for (const slug of handler.pageSlugs(block)) slugs.add(slug);
+    for (const slug of handler.pageSlugs(block as never)) slugs.add(slug);
   }
   return [...slugs];
 }
 
-/**
- * Valida que las imágenes y páginas referenciadas existan, pertenezcan al
- * mismo tenant/site y que las imágenes sean de tipo IMAGE.
- */
 export async function validateBlockReferences(
-  blocks: HeroBlockInput[],
+  blocks: CmsBlockInput[],
   context: CmsBlockContext
 ): Promise<void> {
   const mediaIds = extractMediaIds(blocks);
-
   if (mediaIds.length > 0) {
     const found = await prisma.mediaAsset.findMany({
       where: {
@@ -117,6 +191,12 @@ export async function validateBlockReferences(
         "Una o más imágenes referenciadas no existen en el sitio o no son imágenes válidas"
       );
     }
+  }
+
+  const productIds = extractProductIds(blocks);
+  if (productIds.length > 0) {
+    const found = await prisma.product.findMany({ where: { id: { in: productIds }, tenantId: context.tenantId, siteId: context.siteId, status: { not: "ARCHIVED" } }, select: { id: true } });
+    if (found.length !== productIds.length) throw new AppError(400, "INVALID_PRODUCT_REFERENCE", "Uno o más productos referenciados no pertenecen al sitio o están archivados");
   }
 
   const pageSlugs = extractPageTargetSlugs(blocks);

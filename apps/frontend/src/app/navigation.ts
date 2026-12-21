@@ -1,4 +1,4 @@
-import {
+﻿import {
   BarChart3,
   Bell,
   Building2,
@@ -6,6 +6,7 @@ import {
   CalendarDays,
   CreditCard,
   FileText,
+  Globe,
   Image as ImageIcon,
   LayoutDashboard,
   Menu as MenuIcon,
@@ -50,6 +51,7 @@ export const navigationGroups: NavigationGroup[] = [
       { label: "Multimedia", to: "/sitio-web/multimedia", icon: ImageIcon },
       { label: "Menús", to: "/sitio-web/menus", icon: MenuIcon },
       { label: "Identidad visual", to: "/sitio-web/identidad-visual", icon: Palette },
+      { label: "Globales", to: "/sitio-web/globales", icon: Globe },
     ],
   },
   {

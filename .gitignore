@@ -45,3 +45,5 @@ backups/
 *.dump
 *.sql
 !apps/backend/prisma/migrations/**/*.sql
+
+backups/

@@ -10,6 +10,7 @@ services:
       args:
         VITE_API_URL: ${VITE_API_URL:-/api}
         VITE_APP_NAME: ${VITE_APP_NAME:-UNYX Commerce}
+        VITE_PAO_PREVIEW_URL: ${VITE_PAO_PREVIEW_URL:-http://localhost:5174/demo?cmsPreview=1}
 
     container_name: unyx-commerce-frontend
     restart: unless-stopped
@@ -39,6 +40,44 @@ services:
       retries: 5
       start_period: 15s
 
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: unyx-commerce-mailpit
+    restart: unless-stopped
+    networks:
+      - commerce-back
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    restart: unless-stopped
+    command: ["sh", "-c", "pnpm --filter @unyx-commerce/backend worker"]
+    environment:
+      NODE_ENV: production
+      TZ: ${TZ:-America/Guayaquil}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      JWT_SECRET: ${JWT_SECRET}
+      UPLOAD_DIR: /data/uploads
+      PRIVATE_UPLOAD_DIR: /data/private
+      PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-false}
+      PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY:-}
+      NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-false}
+      SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-mailpit,localhost,127.0.0.1}
+      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-http://localhost:5174}
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-2000}
+    volumes:
+      - uploads_data:/data/uploads
+      - private_uploads_data:/data/private
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - commerce-back
+
   # =========================================================
   # BACKEND
   # Node.js / Express / Prisma
@@ -62,10 +101,19 @@ services:
       LOGIN_RATE_LIMIT_MAX: ${LOGIN_RATE_LIMIT_MAX:-10}
       TZ: ${TZ:-America/Guayaquil}
       UPLOAD_DIR: /data/uploads
+      PRIVATE_UPLOAD_DIR: /data/private
+      PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-false}
+      PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY:-}
+      NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-false}
+      SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-mailpit,localhost,127.0.0.1}
+      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-http://localhost:5174}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
+      SEED_SUPERADMIN_PASSWORD: ${SEED_SUPERADMIN_PASSWORD:-}
+      SEED_CLIENT_ADMIN_PASSWORD: ${SEED_CLIENT_ADMIN_PASSWORD:-}
 
     volumes:
       - uploads_data:/data/uploads
+      - private_uploads_data:/data/private
 
     depends_on:
       postgres:
@@ -128,3 +176,6 @@ volumes:
 
   uploads_data:
     name: unyx_commerce_uploads_data
+
+  private_uploads_data:
+    name: unyx_commerce_private_uploads_data

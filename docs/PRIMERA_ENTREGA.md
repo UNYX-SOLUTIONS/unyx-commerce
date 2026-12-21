@@ -2,8 +2,12 @@
 
 > Actualización Fase 2: el CMS (Páginas, Editor visual Hero, Multimedia,
 > Identidad visual, Menús y API pública storefront) está documentado en
-> `docs/CMS_ARQUITECTURA_Y_API.md`. Los pendientes vigentes están en
-> `docs/BACKLOG.md`.
+> `docs/CMS_ARQUITECTURA_Y_API.md`.
+>
+> Actualización Fase 3: validación real con Docker y primera integración del
+> Hero con el frontend de Pao Barzallo en `docs/VALIDACION_CMS_HERO_PAO.md`,
+> `docs/INVENTARIO_PAO_BARZALLO.md` y `docs/INTEGRACION_STOREFRONT_PAO.md`.
+> Pendientes vigentes en `docs/BACKLOG.md`.
 
 ## Alcance entregado
 
@@ -17,8 +21,10 @@
 - Listado y selector de clientes/sitios.
 - Dashboard individual del cliente (Pao Barzallo como cliente demo).
 - Sidebar agrupado: General, Sitio web, Comercio, Reservas, Gestión.
-- Estructura inicial de las 17 ventanas futuras, marcadas explícitamente como
-  **Pendiente** y sin operaciones simuladas.
+- Estructura inicial de las ventanas pendientes (Comercio, Reservas y Gestión),
+  marcadas explícitamente como **Pendiente** y sin operaciones simuladas. Las
+  ventanas de Sitio web (Páginas, Multimedia, Menús e Identidad visual) quedaron
+  implementadas en la Fase 2 (ver `docs/CMS_ARQUITECTURA_Y_API.md`).
 - Configuración de perfil/apariencia/seguridad funcional.
 - Auditoría de UNYX Workspace en `docs/AUDITORIA_UNYX_WORKSPACE.md`.
 - Decisiones de arquitectura en `docs/ARQUITECTURA_UNYX_COMMERCE.md`.
@@ -37,18 +43,24 @@ Cliente demo: **Pao Barzallo** (`slug: pao-barzallo`), sitio **Sitio principal**
 (`pao-barzallo.demo`, estado pendiente de configuración). No se modificó ninguna
 página web pública de Pao Barzallo ni se conectaron pasarelas de pago.
 
-## Módulos pendientes (sin operaciones reales)
+## Estado por módulo
 
-- **Sitio web**: Páginas, Multimedia, Menús, Identidad visual.
-- **Comercio**: Productos, Categorías, Pedidos, Clientes, Cupones, Pagos.
-- **Reservas**: Calendario, Servicios, Disponibilidad.
-- **Gestión**: Notificaciones, Reportes, Integraciones, Usuarios y permisos.
+- **Sitio web (Fase 2, implementado)**: Páginas, Editor visual Hero, Multimedia,
+  Identidad visual y Menús, con API admin y API pública storefront. Detalle en
+  `docs/CMS_ARQUITECTURA_Y_API.md`.
+- **Comercio (pendiente)**: Productos, Categorías, Pedidos, Clientes, Cupones,
+  Pagos.
+- **Reservas (pendiente)**: Calendario, Servicios, Disponibilidad.
+- **Gestión (pendiente)**: Notificaciones, Reportes, Integraciones, Usuarios y
+  permisos.
 
-Cada ruta muestra una pantalla de estado pendiente con la descripción de su
-alcance futuro. La campana de notificaciones del Topbar es informativa y también
-indica que el módulo está pendiente.
+Las rutas pendientes muestran una pantalla de estado con la descripción de su
+alcance futuro y sin operaciones simuladas. La campana de notificaciones del
+Topbar es informativa y también indica que el módulo está pendiente.
 
 ## Validaciones ejecutadas
+
+Validación de la primera entrega:
 
 - `pnpm install` — instalación reproducible de dependencias.
 - `pnpm --filter @unyx-commerce/backend prisma:generate` — cliente Prisma generado.
@@ -62,9 +74,34 @@ indica que el módulo está pendiente.
   válida. El arranque real de contenedores no se ejecutó porque Docker Desktop
   no estaba iniciado en el entorno de validación.
 
+Validación de la Fase 2 (CMS):
+
+- `pnpm --filter @unyx-commerce/backend prisma:generate` — cliente Prisma con el
+  modelo CMS generado.
+- `pnpm type-check`, `pnpm lint`, `pnpm build` — sin errores.
+- `pnpm test` — backend 44 pruebas (incluye bloques, permisos, aislamiento,
+  borradores/publicación directa transaccional y storefront), frontend 17
+  pruebas (incluye escala/device presets del preview) y Pao 12 pruebas.
+- `docker compose --env-file .env.example config --quiet` — configuración válida;
+  el daemon de Docker Desktop no estaba disponible durante la Fase 2.
+
+Validación de la Fase 3 (Docker real + integración Hero Pao):
+
+- Docker Desktop iniciado; `pnpm docker:up`, `pnpm migrate:local` y
+  `pnpm seed:local` ejecutados sobre PostgreSQL 16 real, con persistencia
+  verificada tras reiniciar contenedores.
+- Suite funcional API real: 20 comprobaciones OK (auth, aislamiento entre dos
+  clientes, borradores, publicación, historial/restauración, multimedia, tema,
+  menús, Storefront y ETag/304).
+- Flujo editorial Hero verificado contra `/demo` de Pao sin recompilar, con
+  evidencias en `docs/evidence/`.
+- `pnpm test` Pao Barzallo: 11 pruebas aprobadas; `pnpm type-check` y `pnpm build`
+  OK.
+
 ## Nota sobre el documento maestro
 
-El documento `docs/UNYX_Commerce_Documento_Maestro_v0.1.md` fue incorporado al
-proyecto después de la auditoría inicial. En la siguiente iteración se deben
-revisar las decisiones funcionales y el alcance de los módulos contra ese
-documento y actualizar los documentos de `docs/`.
+El documento `docs/UNYX_Commerce_Documento_Maestro_v0.1.md` fue contrastado con
+la arquitectura real en `docs/CMS_ARQUITECTURA_Y_API.md`. Se mantuvieron Express
+5, React/Vite y PostgreSQL/Prisma; los desvíos respecto de la propuesta
+(NestJS, MinIO/S3, Redis, roles adicionales) están documentados con su motivo y
+seguimiento en `docs/BACKLOG.md`.

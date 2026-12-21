@@ -1,8 +1,9 @@
-import type { Prisma } from "@prisma/client";
+﻿import { Prisma } from "@prisma/client";
 import type {
   CmsBlockInput,
   PageCreateInput,
   PageDraftInput,
+  PagePublishInput,
   PageQueryInput,
   PageUpdateMetaInput,
 } from "@unyx-commerce/shared-schemas";
@@ -43,6 +44,36 @@ function blocksOfRevision(revision: { blocks: Prisma.JsonValue } | null | undefi
   if (!revision || !Array.isArray(revision.blocks)) return [];
   return revision.blocks as unknown as CmsBlockInput[];
 }
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableJson(item)).join(",")}]`;
+  }
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+const VERSION_CONFLICT_MESSAGE =
+  "La página fue modificada por otro usuario. Recarga el editor e intenta nuevamente.";
+
+function versionConflictError(): AppError {
+  return new AppError(409, "PAGE_VERSION_CONFLICT", VERSION_CONFLICT_MESSAGE);
+}
+
+function isPrismaVersionConflict(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("code" in error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return code === "P2002" || code === "P2034";
+}
+
+const serializableTransaction = {
+  isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+} as const;
 
 function toRevisionDto(revision: RevisionLike): PageRevisionDto {
   return {
@@ -210,6 +241,16 @@ export async function createPage(
   return toPageDetail(scope, created);
 }
 
+export async function updatePageSeo(scope: SiteScope, pageId: string, seo: unknown) {
+  const page = await getScopedPage(scope, pageId);
+  const updated = await prisma.page.update({
+    where: { id: page.id },
+    data: { seo: seo as Prisma.InputJsonValue },
+    include: pageDetailInclude,
+  });
+  return toPageDetail(scope, updated);
+}
+
 export async function updatePageMeta(
   scope: SiteScope,
   pageId: string,
@@ -256,43 +297,74 @@ export async function savePageDraft(
     pageId,
   });
 
-  const updated = await prisma.$transaction(async (tx) => {
-    const latest = await tx.pageRevision.findFirst({
-      where: { pageId: page.id, tenantId: scope.tenantId, siteId: scope.siteId },
-      orderBy: { version: "desc" },
-      select: { version: true },
-    });
+  try {
+    const updated = await prisma.$transaction(
+      async (tx) => {
+        const fresh = await tx.page.findFirst({
+          where: { id: page.id, tenantId: scope.tenantId, siteId: scope.siteId },
+          select: { id: true, draftRevisionId: true, title: true, status: true },
+        });
+        if (!fresh) {
+          throw new AppError(404, "PAGE_NOT_FOUND", "Página no encontrada");
+        }
+        if (fresh.status === "ARCHIVED") {
+          throw new AppError(409, "PAGE_ARCHIVED", "No se puede editar una página archivada");
+        }
+        if (
+          input.expectedDraftRevisionId &&
+          fresh.draftRevisionId !== input.expectedDraftRevisionId
+        ) {
+          throw versionConflictError();
+        }
 
-    const nextVersion = (latest?.version ?? 0) + 1;
-    const title = input.title ?? page.title;
+        const latest = await tx.pageRevision.findFirst({
+          where: { pageId: page.id, tenantId: scope.tenantId, siteId: scope.siteId },
+          orderBy: { version: "desc" },
+          select: { version: true },
+        });
 
-    const revision = await tx.pageRevision.create({
-      data: {
-        pageId: page.id,
-        tenantId: scope.tenantId,
-        siteId: scope.siteId,
-        version: nextVersion,
-        schemaVersion: 1,
-        title,
-        blocks: blocks as unknown as Prisma.InputJsonValue,
-        createdById: actorId,
+        const nextVersion = (latest?.version ?? 0) + 1;
+        const title = input.title ?? fresh.title;
+
+        const revision = await tx.pageRevision.create({
+          data: {
+            pageId: page.id,
+            tenantId: scope.tenantId,
+            siteId: scope.siteId,
+            version: nextVersion,
+            schemaVersion: 1,
+            title,
+            blocks: blocks as unknown as Prisma.InputJsonValue,
+            createdById: actorId,
+          },
+        });
+
+        return tx.page.update({
+          where: { id: page.id },
+          data: {
+            draftRevisionId: revision.id,
+            title,
+          },
+          include: pageDetailInclude,
+        });
       },
-    });
+      serializableTransaction
+    );
 
-    return tx.page.update({
-      where: { id: page.id },
-      data: {
-        draftRevisionId: revision.id,
-        title,
-      },
-      include: pageDetailInclude,
-    });
-  });
-
-  return toPageDetail(scope, updated);
+    return toPageDetail(scope, updated);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    if (isPrismaVersionConflict(error)) throw versionConflictError();
+    throw error;
+  }
 }
 
-export async function publishPage(scope: SiteScope, pageId: string) {
+export async function publishPage(
+  scope: SiteScope,
+  actorId: string,
+  pageId: string,
+  input: PagePublishInput = {}
+) {
   const page = await getScopedPage(scope, pageId);
 
   if (page.status === "ARCHIVED") {
@@ -302,40 +374,109 @@ export async function publishPage(scope: SiteScope, pageId: string) {
     throw new AppError(409, "PAGE_WITHOUT_DRAFT", "La página no tiene una revisión para publicar");
   }
 
-  const blocks = blocksOfRevision(page.draftRevision);
-  await validateBlockReferences(blocks, {
-    tenantId: scope.tenantId,
-    siteId: scope.siteId,
-    pageId,
-  });
-
-  if (page.status === "PUBLISHED" && page.publishedRevisionId === page.draftRevisionId) {
-    return toPageDetail(scope, page);
-  }
-
-  const published = await prisma.$transaction(async (tx) => {
-    const fresh = await tx.page.findFirst({
-      where: { id: page.id, tenantId: scope.tenantId, siteId: scope.siteId },
-      select: { id: true, draftRevisionId: true, title: true },
-    });
-    if (!fresh?.draftRevisionId) {
-      throw new AppError(409, "PAGE_WITHOUT_DRAFT", "La página no tiene una revisión para publicar");
+  const payloadBlocks = input.blocks ? normalizeBlocks(input.blocks) : null;
+  await validateBlockReferences(
+    payloadBlocks ?? normalizeBlocks(blocksOfRevision(page.draftRevision)),
+    {
+      tenantId: scope.tenantId,
+      siteId: scope.siteId,
+      pageId,
     }
+  );
 
-    return tx.page.update({
-      where: { id: fresh.id },
-      data: {
-        status: "PUBLISHED",
-        publishedRevisionId: fresh.draftRevisionId,
-        title: fresh.title,
-        publishedAt: new Date(),
-        archivedAt: null,
+  try {
+    const published = await prisma.$transaction(
+      async (tx) => {
+        const fresh = await tx.page.findFirst({
+          where: { id: page.id, tenantId: scope.tenantId, siteId: scope.siteId },
+          include: pageDetailInclude,
+        });
+        if (!fresh) {
+          throw new AppError(404, "PAGE_NOT_FOUND", "Página no encontrada");
+        }
+        if (fresh.status === "ARCHIVED") {
+          throw new AppError(409, "PAGE_ARCHIVED", "No se puede publicar una página archivada");
+        }
+        if (!fresh.draftRevisionId || !fresh.draftRevision) {
+          throw new AppError(
+            409,
+            "PAGE_WITHOUT_DRAFT",
+            "La página no tiene una revisión para publicar"
+          );
+        }
+        if (
+          input.expectedDraftRevisionId &&
+          fresh.draftRevisionId !== input.expectedDraftRevisionId
+        ) {
+          throw versionConflictError();
+        }
+
+        let revisionId = fresh.draftRevisionId;
+        let finalTitle = fresh.title;
+
+        if (payloadBlocks) {
+          const desiredTitle = input.title ?? fresh.title;
+          const currentDraftBlocks = normalizeBlocks(blocksOfRevision(fresh.draftRevision));
+          const sameAsCurrentDraft =
+            fresh.draftRevision.title === desiredTitle &&
+            stableJson(currentDraftBlocks) === stableJson(payloadBlocks);
+
+          if (!sameAsCurrentDraft) {
+            const latest = await tx.pageRevision.findFirst({
+              where: { pageId: page.id, tenantId: scope.tenantId, siteId: scope.siteId },
+              orderBy: { version: "desc" },
+              select: { version: true },
+            });
+
+            const revision = await tx.pageRevision.create({
+              data: {
+                pageId: page.id,
+                tenantId: scope.tenantId,
+                siteId: scope.siteId,
+                version: (latest?.version ?? 0) + 1,
+                schemaVersion: 1,
+                title: desiredTitle,
+                blocks: payloadBlocks as unknown as Prisma.InputJsonValue,
+                createdById: actorId,
+              },
+            });
+            revisionId = revision.id;
+          }
+          finalTitle = desiredTitle;
+        }
+
+        const alreadyPublished =
+          fresh.status === "PUBLISHED" &&
+          fresh.draftRevisionId === revisionId &&
+          fresh.publishedRevisionId === revisionId &&
+          fresh.title === finalTitle;
+
+        if (alreadyPublished) {
+          return fresh;
+        }
+
+        return tx.page.update({
+          where: { id: fresh.id },
+          data: {
+            status: "PUBLISHED",
+            draftRevisionId: revisionId,
+            publishedRevisionId: revisionId,
+            title: finalTitle,
+            publishedAt: new Date(),
+            archivedAt: null,
+          },
+          include: pageDetailInclude,
+        });
       },
-      include: pageDetailInclude,
-    });
-  });
+      serializableTransaction
+    );
 
-  return toPageDetail(scope, published);
+    return toPageDetail(scope, published);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    if (isPrismaVersionConflict(error)) throw versionConflictError();
+    throw error;
+  }
 }
 
 export async function archivePage(scope: SiteScope, pageId: string) {

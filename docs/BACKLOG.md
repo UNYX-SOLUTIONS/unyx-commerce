@@ -1,25 +1,49 @@
-# Backlog de UNYX Commerce
+﻿# Backlog de UNYX Commerce
 
-Actualizado: 2026-12-20 (cierre de Fase 2 — CMS). Referencia funcional:
-`docs/UNYX_Commerce_Documento_Maestro_v0.1.md`.
+Actualizado: 2026-12-20 (cierre de Fase 3 — validación real e integración Hero
+Pao). Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.1.md`.
 
 ## Completado
 
-- UC-01/UC-02: base técnica, monorepo, Docker configurado, PostgreSQL/Prisma,
-  healthchecks y primera entrega (login, dashboards, clientes, selector).
+- UC-01/UC-02: base técnica, monorepo, Docker validado en ejecución real,
+  PostgreSQL/Prisma, migraciones, seed, persistencia tras reinicio y primera
+  entrega (login, dashboards, clientes, selector).
 - UC-03 (parcial): tenancy `Tenant`/`Site`, roles `SUPER_ADMIN`/`CLIENT_ADMIN`,
-  aislamiento backend probado; pendiente Membership/Domain y roles granulares.
-- UC-04 (base): biblioteca multimedia por cliente/sitio, subida validada,
-  alt text, dimensiones, reemplazo y referencias; pendientes recorte/S3.
-- UC-05 (Hero): registro de bloques, editor visual de tres paneles, borrador,
-  publicación, historial y restauración; resto de bloques pendiente.
-- Identidad visual y Menús implementados para el piloto.
+  aislamiento backend probado con dos clientes de prueba; pendientes
+  Membership/Domain y roles granulares.
+- UC-04 (base): biblioteca multimedia por cliente/sitio, subida validada, alt
+  text, dimensiones, reemplazo, referencias y protección de borrado;
+  pendientes recorte/S3/derivados.
+- UC-05 (Hero): registro de bloques, editor de tres paneles con vista previa del
+  renderer real de Pao, borrador, publicación, historial y restauración;
+  `decorativeStar` agregado; resto de bloques pendiente.
+- Identidad visual y Menús implementados y validados en API real.
+- UC-06 (parcial, Hero): Hero del frontend de Pao (`/demo`) conectado al
+  Storefront en entorno local/pruebas, sin rediseño; importados valores y WebP
+  originales; caché local + ETag/304 + respaldo ante fallos; publicación visible
+  sin recompilar y restauración probadas. Resto de secciones sin conectar.
+- Storefront: ETag condicional con 304, `Cache-Control` de revalidación,
+  exclusión de secciones ocultas y orden por posición.
+- Entorno: corregido paso de `SEED_*` al contenedor de seed en Docker Compose.
+- Fase 4: landing completa de Pao en CMS (6 bloques), header/footer/SEO globales versionados, tema con borrador/publicación/historial, páginas legales con Markdown aprobado, páginas editoriales pageIntro, importación idempotente de imágenes y respaldo dev. Ver `docs/VALIDACION_CMS_COMPLETO_PAO.md`.
+- Editor CMS — vista previa fiel: viewport virtual por dispositivo (1440×900,
+  768×1024, 390×844; configurable por renderer), escala proporcional fit,
+  controles de zoom/ajuste/ampliado, paneles contraíbles, selección por clic
+  mediante `postMessage`, bloqueo de navegación, actualización en vivo sin
+  recargar el iframe y renderer genérico por registro. Validado contra la página
+  pública en escritorio/tablet/móvil; detalle en `docs/PREVIEW_EDITOR_CMS.md`.
+- Editor CMS: publicación directa transaccional con modal reutilizado,
+  guardado automático de cambios locales, reutilización de revisiones sin
+  duplicar, publicación idempotente, detección de conflictos de versión,
+  estados del editor, bloqueo durante operaciones y manejo de errores de
+  validación/publicación. Guardar borrador se mantiene independiente. Validado
+  en Docker/API/UI y documentado en `docs/PUBLICACION_DIRECTA_CMS.md`.
 
 ## Próximas prioridades CMS (H2)
 
 | ID | Tarea | Prioridad |
 |---|---|---|
-| CMS-01 | Bloques registrados restantes: Header/navegación, Sobre mí, Cinta de marca, Asesorías destacadas, Pasos, Shop destacado, Galería, Newsletter/contacto, FAQ, Footer | P0/P1 |
+| CMS-01 | Bloques registrados restantes y adaptadores reales en Pao: Header/navegación, Sobre mí, Cinta de marca, Asesorías destacadas, Pasos, Shop destacado, Galería, Newsletter/contacto, FAQ, Footer | P0/P1 |
 | CMS-02 | Vista previa de una revisión histórica sin restaurarla y comparación de versiones | P1 |
 | CMS-03 | Borrador/publicación para menús (hoy se publican al guardar) | P1 |
 | CMS-04 | Almacenamiento S3/MinIO y URLs firmadas/optimización de imágenes | P1 |
@@ -31,16 +55,14 @@ Actualizado: 2026-12-20 (cierre de Fase 2 — CMS). Referencia funcional:
 | CMS-10 | Auditoría detallada de cambios (AuditLog) y outbox `page.published` | P1 |
 | CMS-11 | RLS de PostgreSQL como defensa adicional y pruebas de contexto | P1 |
 | CMS-12 | Multidioma y programación editorial | P2 |
-| CMS-13 | SDK público tipado (`packages/storefront-sdk`) y adaptador para React de Pao Barzallo | P0 siguiente hito |
-| CMS-14 | Pruebas E2E del editor (Playwright) y verificación visual desktop/mobile | P1 |
-| CMS-15 | Verificación real de Docker Compose, migraciones, seed y persistencia de uploads en entorno con Docker | P0 operativa |
+| CMS-13 | SDK público tipado (`packages/storefront-sdk`) reutilizable para las restantes secciones de Pao y futuros sitios | P1 |
+| CMS-14 | Pruebas E2E automatizadas en CI (Playwright) y comparación visual desktop/mobile de todas las secciones | P1 |
+| CMS-15 | Publicación en staging con dominio/subdominio de pruebas y checklist de promoción a producción | P1 |
 
 ## Hitos posteriores (fuera de esta fase)
 
-- **UC-06**: conectar la API pública del CMS al frontend real de Pao Barzallo sin
-  modificar producción todavía; manteniendo el diseño existente.
-- **UC-07/08**: catálogo, categorías y productos digitales/reservables (precios
-  en centavos, estados, recomendaciones).
+- **UC-07/08**: catálogo dinámico, categorías, productos digitales/reservables
+  (precios en centavos, estados, recomendaciones) y filtros del Shop.
 - **UC-09 a UC-11**: carrito, checkout, pedidos, pago sandbox, descargas
   privadas y correo.
 - **UC-12/13**: calendario, disponibilidad, bloqueos y reservas.
@@ -49,4 +71,24 @@ Actualizado: 2026-12-20 (cierre de Fase 2 — CMS). Referencia funcional:
 - **Gestión**: notificaciones, reportes, integraciones, usuarios y permisos
   definitivos, configuración general de plataforma.
 - **Restricciones vigentes**: sin pasarelas de pago reales, sin checkout, sin
-  reservas y sin modificar el frontend público de Pao en esta fase.
+  reservas y sin conectar la web pública de producción.
+
+## Fase 5 — Catálogo comercial
+- Implementado: catálogo multicliente (DIGITAL/PHYSICAL/SERVICE/BOOKABLE_SERVICE), categorías con árbol y protección de borrado, precios en centavos, disponibilidad separada del estado editorial, archivos digitales privados versionados, API admin y Storefront con ETag/304, seed idempotente Pao (3 guías, 2 servicios reservables, 4 visas sin precio inventado, 2 próximamente), integración Shop/ProductPage/Recomendaciones/landing y prueba de actualización de precio.
+- Pendiente: selección visual de productos en inspectores CMS, restauración visual de globales/tema, carrito, checkout, pagos, pedidos, entrega de archivos, reservas y envíos.
+
+## Fase 5.1 — Consolidación Comercio
+- Implementado: ProductSelector reutilizable e integración en inspectores CMS (advisory/shop) y relacionados, productId estable con migración compatible, auditoría publishedData y publicación transaccional, contrato evaluateProductOffer, archivos privados fuera del estático con validación magic/checksum/protección de versiones, estados de frescura en PaoCatalogProvider, restauración de globales en UI, pruebas backend/frontend.
+- Pendiente: restauración visual de tema en UI, selector de categorías si se requiere, checkout/carrito/pedidos/pagos, reservas y pruebas E2E completas del selector.
+
+## Fase 6 — Motor comercial
+- Implementado: Customer, Cart/CartItem invitado y cliente, checkout transaccional e idempotente, Order/OrderItem snapshot histórico, OrderStatusHistory/OrderEvent, secuencia atómica, cálculo fiscal configurable con bloqueo por configuración incompleta, APIs públicas y admin, pantallas admin Clientes/Pedidos/Detalle, integración carrito/checkout/confirmación en Pao, pruebas unitarias y funcionales.
+- Pendiente: pasarelas de pago/webhooks, entrega digital, verificación/recuperación por correo y UI cuentas cliente, reservas, cupones, envíos, facturación, carga de PDFs definitivos y tarifa fiscal confirmada para guías Pao.
+
+## Fase 7A — Motor de pagos
+- Implementado: modelos de pagos/config/historial/conciliación/webhooks/outbox, adaptador Sandbox local, cifrado AES-GCM de credenciales y máscara, estados y transiciones, creación idempotente de pagos, webhooks firmados con deduplicación y protección de regresiones, conciliación por consulta, integración transaccional con pedidos/outbox PAYMENT_CONFIRMED, indicadores separados por entorno/moneda, UI Pagos (Transacciones/Métodos/Conciliación/Detalle), pruebas.
+- Pendiente: adaptadores reales Datafast/Bendo/Nuvei, credenciales reales/producción, reembolsos, consumo outbox/entrega digital Fase 7B, notificaciones, roles financieros granulares.
+
+## Fase 7B — Entrega digital y notificaciones
+- Implementado: DownloadGrant/Token/Log/Fulfillment/Event, worker outbox persistente con lease/backoff, revalidación de pago/versión/checksum, descarga segura con límites atómicos y enlaces regenerables, versionado histórico, plantillas de correo versionadas con preview/publicación/restauración, SMTP Sandbox Mailpit, reglas/automatizaciones, historial de envíos, verificación/reset de cuentas, portal Pao de pedidos/descargas, administración de entrega en detalle de pedido.
+- Pendiente: proveedores SMTP reales/SPF-DKIM-DMARC, consumo/entrega de guías Pao definitivas, perfil Pao real y UI cambio de contraseña enlazada, reservas, reembolsos/contracargos reales, seguimiento de aperturas, más pruebas unitarias de worker/fulfillment.

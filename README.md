@@ -15,6 +15,27 @@ Workspace.
 - [Auditoría de UNYX Workspace](docs/AUDITORIA_UNYX_WORKSPACE.md)
 - [Arquitectura de UNYX Commerce](docs/ARQUITECTURA_UNYX_COMMERCE.md)
 - [CMS: arquitectura, API y propuesta visual](docs/CMS_ARQUITECTURA_Y_API.md)
+- [Entrega digital](docs/COMMERCE_ENTREGA_DIGITAL.md)
+- [Notificaciones y SMTP](docs/COMMERCE_NOTIFICACIONES_Y_SMTP.md)
+- [Plantillas de correo](docs/COMMERCE_PLANTILLAS_CORREO.md)
+- [Portal del comprador](docs/COMMERCE_PORTAL_COMPRADOR.md)
+- [Validación entrega digital Pao](docs/VALIDACION_ENTREGA_DIGITAL_PAO.md)
+- [Pagos: arquitectura y API](docs/COMMERCE_PAGOS_ARQUITECTURA_Y_API.md)
+- [Proveedores de pago](docs/COMMERCE_PAYMENT_PROVIDERS.md)
+- [Conciliación y webhooks](docs/COMMERCE_CONCILIACION_Y_WEBHOOKS.md)
+- [Validación motor de pagos](docs/VALIDACION_MOTOR_PAGOS.md)
+- [Clientes: arquitectura y API](docs/COMMERCE_CLIENTES_ARQUITECTURA_Y_API.md)
+- [Carrito y checkout](docs/COMMERCE_CARRITO_CHECKOUT.md)
+- [Pedidos: arquitectura y API](docs/COMMERCE_PEDIDOS_ARQUITECTURA_Y_API.md)
+- [Validación motor comercial Pao](docs/VALIDACION_MOTOR_COMERCIAL_PAO.md)
+- [Catálogo comercial: arquitectura y API](docs/COMMERCE_CATALOGO_ARQUITECTURA_Y_API.md)
+- [Protección de archivos digitales](docs/PROTECCION_ARCHIVOS_DIGITALES.md)
+- [Validación del catálogo Pao](docs/VALIDACION_CATALOGO_PAO.md)
+- [Vista previa fiel del editor CMS](docs/PREVIEW_EDITOR_CMS.md)
+- [Publicación directa desde el editor CMS](docs/PUBLICACION_DIRECTA_CMS.md)
+- [Validación real del CMS e integración Hero Pao](docs/VALIDACION_CMS_HERO_PAO.md)
+- [Inventario del frontend de Pao Barzallo](docs/INVENTARIO_PAO_BARZALLO.md)
+- [Integración Storefront — Hero Pao](docs/INTEGRACION_STOREFRONT_PAO.md)
 - [Backlog](docs/BACKLOG.md)
 - [Primera entrega](docs/PRIMERA_ENTREGA.md)
 
@@ -73,9 +94,10 @@ En Linux/VPS, dar permisos de ejecución a los scripts:
 | Superadministrador UNYX | `superadmin@unyxsolutions.com` | `CommerceAdmin123!` |
 | Administrador Pao Barzallo | `admin@pao-barzallo.demo` | `PaoBarzallo123!` |
 
-Cambiar en producción con `SEED_SUPERADMIN_PASSWORD` y
-`SEED_CLIENT_ADMIN_PASSWORD`. El seed es idempotente y no importa datos de
-UNYX Workspace.
+Estas credenciales son **exclusivamente de desarrollo/demo**; no deben usarse en
+producción. Definir valores propios mediante `SEED_SUPERADMIN_PASSWORD` y
+`SEED_CLIENT_ADMIN_PASSWORD` (no versionados) antes de ejecutar el seed en otros
+entornos. El seed es idempotente y no importa datos de UNYX Workspace.
 
 ## Scripts
 
@@ -130,8 +152,12 @@ de empresa/sitio del Topbar permite al superadministrador cambiar de cliente.
   - **Páginas** (`/sitio-web/paginas`): crear, editar, previsualizar, publicar y
     archivar; estados y cambios sin publicar.
   - **Editor visual Hero** (`/sitio-web/paginas/:pageId/editor`): panel de
-    secciones, vista previa escritorio/tablet/móvil, inspector de propiedades,
-    guardar borrador, publicar e historial de versiones.
+    secciones, vista previa fiel con renderer real por sitio en iframe con
+    viewport virtual 1440×900 / 768×1024 / 390×844, zoom, ajuste automático,
+    vista ampliada, paneles contraíbles y selección por clic; inspector de
+    propiedades (incluida estrella decorativa), guardar borrador independiente,
+    **publicación directa con guardado automático** y modal de confirmación,
+    estados de edición, conflictos de versión e historial de versiones.
   - **Multimedia** (`/sitio-web/multimedia`): biblioteca por sitio, subida,
     búsqueda/filtros, miniaturas, alt text, reemplazo y referencias de uso.
   - **Identidad visual** (`/sitio-web/identidad-visual`): logotipo, favicon,
@@ -139,7 +165,12 @@ de empresa/sitio del Topbar permite al superadministrador cambiar de cliente.
   - **Menús** (`/sitio-web/menus`): elementos de encabezado y pie, orden,
     visibilidad y enlaces internos/externos HTTPS.
   - **API pública storefront**: `/api/v1/storefront/sites/:siteKey`,
-    `/pages/:slug`, `/menus/:location` (solo contenido publicado).
+    `/pages/:slug`, `/menus/:location` (solo contenido publicado, sin secciones
+    ocultas, con `ETag`/304 y assets en `page.assets`).
+  - **Integración Hero Pao (entorno local/pruebas)**: `/demo` del frontend
+    existente consume el Storefront sin rediseño, con caché local + ETag +
+    respaldo estático; seed importa el WebP y valores originales. Evidencias en
+    `docs/evidence/`.
   - **API admin CMS**: `/api/v1/admin/pages`, `/media`, `/theme`, `/menus` con
     aislamiento por tenant/site y validación estricta.
   - Multimedia local en `UPLOAD_DIR` (`uploads/` en desarrollo; volumen Docker
@@ -147,10 +178,12 @@ de empresa/sitio del Topbar permite al superadministrador cambiar de cliente.
 
 ## Pendiente (sin simular operaciones)
 
-- CMS: bloques adicionales del registro, recorte/optimización de imágenes,
-  S3/MinIO, vista previa de versiones antiguas, borrador de menús, SEO.
+- CMS: bloques adicionales y adaptadores del resto de secciones de Pao, recorte/
+  optimización de imágenes, S3/MinIO, vista previa de versiones antiguas,
+  borrador de menús, SEO y SDK tipado.
 - Comercio (Productos, Categorías, Pedidos, Clientes, Cupones, Pagos), Reservas
   (Calendario, Servicios, Disponibilidad) y Gestión (Notificaciones, Reportes,
   Integraciones, Usuarios y permisos).
-- Pasarelas de pago reales, checkout y reservas: fuera de alcance. No se
-  modificó la página pública de Pao Barzallo.
+- Pasarelas de pago reales, checkout y reservas: fuera de alcance. Solo el Hero
+  de `/demo` está conectado en entorno local/pruebas; la web pública de
+  producción de Pao Barzallo no fue modificada ni conectada.

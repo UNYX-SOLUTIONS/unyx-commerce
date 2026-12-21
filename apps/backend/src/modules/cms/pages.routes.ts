@@ -1,4 +1,4 @@
-import { Router } from "express";
+﻿import { Router } from "express";
 import { requireAuth } from "../../middleware/auth.js";
 import { requireCmsPermission } from "./authorization.js";
 import * as controller from "./pages.controller.js";
@@ -15,6 +15,7 @@ pagesRouter.get("/", canRead, controller.list);
 pagesRouter.post("/", canWrite, controller.create);
 pagesRouter.get("/:id", canRead, controller.get);
 pagesRouter.patch("/:id", canWrite, controller.updateMeta);
+pagesRouter.put("/:id/seo", canWrite, controller.updateSeo);
 pagesRouter.put("/:id/draft", canWrite, controller.saveDraft);
 pagesRouter.post("/:id/publish", canPublish, controller.publish);
 pagesRouter.post("/:id/archive", canWrite, controller.archive);

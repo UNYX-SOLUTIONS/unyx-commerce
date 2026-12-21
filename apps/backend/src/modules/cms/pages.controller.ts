@@ -1,9 +1,11 @@
-import { type Request, type Response } from "express";
+﻿import { type Request, type Response } from "express";
 import {
   pageCreateSchema,
   pageDraftSchema,
+  pagePublishSchema,
   pageQuerySchema,
   pageUpdateMetaSchema,
+  seoSchema,
 } from "@unyx-commerce/shared-schemas";
 import { resolveSiteScope } from "./scope.js";
 import { getActor, getParam } from "./cms.utils.js";
@@ -54,8 +56,10 @@ export async function saveDraft(req: Request, res: Response) {
 }
 
 export async function publish(req: Request, res: Response) {
+  const actor = getActor(req);
   const scope = await scopeFrom(req);
-  res.json(await pagesService.publishPage(scope, getParam(req, "id")));
+  const input = pagePublishSchema.parse(req.body ?? {});
+  res.json(await pagesService.publishPage(scope, actor.id, getParam(req, "id"), input));
 }
 
 export async function archive(req: Request, res: Response) {
@@ -85,4 +89,10 @@ export async function getRevision(req: Request, res: Response) {
       getParam(req, "revisionId")
     )
   );
+}
+
+export async function updateSeo(req: Request, res: Response) {
+  const scope = await scopeFrom(req);
+  const input = seoSchema.parse(req.body);
+  res.json(await pagesService.updatePageSeo(scope, getParam(req, "id"), input));
 }

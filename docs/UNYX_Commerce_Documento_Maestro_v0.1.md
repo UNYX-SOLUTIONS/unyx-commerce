@@ -231,7 +231,11 @@ Los bloques son una estructura reusable, no una obligación de agregar secciones
     "description": "La experiencia te acompaña en esta nueva aventura.",
     "desktopImageId": "media-id",
     "mobileImageId": "media-id",
-    "focalPoint": {"x": 0.40, "y": 0.45},
+    "focalPoint": {"x": 0.0, "y": 1.0},
+    "imageFit": "cover",
+    "decorativeStar": true,
+    "backgroundColor": "#390c0e",
+    "gradient": {"enabled": false, "from": "#390c0e", "to": "#282322", "angle": 135},
     "theme": "brand-dark",
     "cta": {
       "label": "Agenda ya",
@@ -255,7 +259,7 @@ flowchart LR
   E -->|Restaurar creando nueva revisión| A
 ```
 
-Publicar de forma atómica; el público solo recibe revisiones publicadas. La vista previa utiliza autorización temporal y no se indexa. Invalidar caché por site/revisión tras publicar. Si la API falla, el frontend puede servir la última revisión válida compatible, nunca un borrador. Para evitar configuraciones rotas, detectar referencias a imágenes, productos, enlaces o bloques inexistentes.
+Publicar de forma atómica; el público solo recibe revisiones publicadas. El editor permite publicar directamente con los cambios locales pendientes: al confirmar el modal, el backend valida todo, guarda el borrador y publica en la misma transacción `Serializable`; si el borrador ya está guardado reutiliza su revisión sin duplicarla, y la publicación repetida es idempotente. Guardar borrador sigue siendo una acción independiente y toda operación concurrente se protege con `expectedDraftRevisionId` (`409 PAGE_VERSION_CONFLICT`). La vista previa del editor usa el renderer real de cada sitio (registro de renderers + iframe + `postMessage`) y no se indexa. Cada dispositivo usa un viewport virtual de referencia —Escritorio 1440×900, Tablet 768×1024, Móvil 390×844— configurable por renderer; el iframe renderiza con esas dimensiones lógicas y se escala proporcionalmente para encajar, sin modificar breakpoints responsive. Incluye zoom, ajuste automático, vista ampliada en modal, paneles contraíbles y selección de secciones por clic con bloqueo de navegación/CTAs. El Storefront publica un `ETag` estable por respuesta y `Cache-Control: public, max-age=0, must-revalidate`; el cliente envía `If-None-Match` (304 reutiliza caché) e invalida al cambiar la revisión publicada, por lo que los cambios se ven sin recompilar. Si la API falla, el frontend sirve la última revisión publicada válida guardada en caché o un respaldo estático del diseño aprobado, nunca un borrador. Para evitar configuraciones rotas, detectar referencias a imágenes, productos, enlaces o bloques inexistentes.
 
 ## 7. Catálogo y modelo comercial
 
@@ -500,6 +504,29 @@ Requisitos a implementar y verificar, no controles ya existentes:
 
 No eliminar ni sustituir la implementación actual antes de verificar el reemplazo funcional. La API pública debe respetar las rutas existentes del frontend.
 
+### 13.1 Estado de avance — Fase 3 (Hero)
+
+- Pasos 1–4 ejecutados en entorno local/pruebas: inventario en
+  `docs/INVENTARIO_PAO_BARZALLO.md`, tenant/site Pao con seed importado, Hero
+  conectado al Storefront conservando el `DemoHero` real y el orden de secciones.
+- Hero editable sin rediseño: título, descripción, imagen escritorio/móvil,
+  encuadre, estrella decorativa, CTA/destino, fondo, degradado y visibilidad.
+- Flujo verificado: borrador no público → publicación visible sin recompilar →
+  restauración y nueva publicación; evidencias en `docs/evidence/` y detalle en
+  `docs/VALIDACION_CMS_HERO_PAO.md` e `docs/INTEGRACION_STOREFRONT_PAO.md`.
+- Restricción vigente: solo Hero conectado; demás secciones, catálogo, carrito,
+  pagos, reservas y producción permanecen sin cambios.
+- **Fase 3.1 (flujo editorial)**: publicación directa desde el editor con
+  guardado automático transaccional, modal de confirmación reutilizado,
+  reutilización de borradores sin duplicar revisiones, idempotencia, conflicto
+  de versiones, estados visibles y manejo de errores. Validado en Docker/API/UI;
+  detalle en `docs/PUBLICACION_DIRECTA_CMS.md`.
+- **Fase 3.2 (vista previa fiel)**: arquitectura genérica de renderers por sitio,
+  viewports virtuales 1440×900 / 768×1024 / 390×844 con overrides por renderer,
+  escala fit, zoom/ajuste/ampliado, paneles contraíbles, selección por clic y
+  protocolo `postMessage` sin recargas. Paridad visual pública/preview verificada
+  en escritorio, tablet y móvil; detalle en `docs/PREVIEW_EDITOR_CMS.md`.
+
 ## 14. Backlog y orden de construcción
 
 | ID | Entrega | Dependencia | Criterio de aceptación | Prioridad |
@@ -529,7 +556,7 @@ P0 = indispensable para piloto productivo; P1 = siguiente incremento (si no se a
 ### 14.1 Hitos incrementales
 
 - H1 — Base técnica e identidad: UC-01 a 03.
-- H2 — CMS conectado: UC-04 a 06. Primera entrega útil: Pao modifica Hero e imágenes sin tocar código.
+- H2 — CMS conectado: UC-04 a 06. Primera entrega útil: Pao modifica Hero e imágenes sin tocar código. **Estado:** UC-04 y UC-05 implementados y validados en Docker; UC-06 avanzado con Hero conectado en entorno local/pruebas (resto de secciones y SDK tipado pendientes).
 - H3 — Catálogo dinámico: UC-07 a 08.
 - H4 — Compra digital: UC-09 a 11. Demostración en sandbox.
 - H5 — Reservas: UC-12 a 13.
@@ -601,5 +628,14 @@ Crear un repositorio nuevo para UNYX Commerce, separado del proyecto React de Pa
 | Versión | Fecha | Cambios |
 |---|---|---|
 | 0.1 | 2026-12-20 | Propuesta inicial: visión, alcance, arquitectura, ventanas, CMS, datos, flujos, backlog y criterios de aceptación |
+| 0.2 | 2026-12-20 | Fase 3: contrato Hero ampliado (`decorativeStar`, fondo/degradado), caché ETag y fallback del Storefront, vista previa con renderer real de Pao, integración Hero local y estado de avance UC-06 |
+| 0.3 | 2026-12-21 | Fase 3.1: publicación directa transaccional desde el editor, guardado automático de cambios locales, idempotencia, conflictos de versión, estados y errores del editor |
+| 0.4 | 2026-12-21 | Fase 3.2: vista previa fiel con viewports virtuales por dispositivo, escala proporcional, zoom, vista ampliada, paneles contraíbles y protocolo postMessage genérico |
+| 0.5 | 2026-12-21 | Fase 4: landing completa de Pao Barzallo en CMS (6 secciones), header/footer/SEO globales versionados, páginas legales/editoriales, tema con publicación explícita, importación idempotente con respaldo |
+| 0.6 | 2026-12-21 | Fase 5: catálogo comercial multicliente (productos digitales/físicos/servicios/reservables, categorías, archivos privados, API admin y Storefront, integración Pao) |
+| 0.7 | 2026-12-21 | Fase 5.1: consolidación — ProductSelector reutilizable e integración CMS, referencias productId estables, auditoría publishedData/transacciones, contrato de oferta, protección de archivos privados, estados de catálogo y pruebas |
+| 0.8 | 2026-12-21 | Fase 6: clientes, carrito backend persistente, checkout, pedidos con snapshot histórico, idempotencia, administración de clientes/pedidos e integración Pao |
+| 0.9 | 2026-12-21 | Fase 7A: motor centralizado de pagos con adaptadores, Sandbox local, webhooks firmados, conciliación, outbox PAYMENT_CONFIRMED, administración de pagos y aislamiento multicliente |
+| 0.10 | 2026-12-21 | Fase 7B: entrega digital con grants/tokens/descargas versionadas, worker outbox/notificaciones, SMTP Mailpit, plantillas versionadas, verificación/reset de cuentas y portal del comprador Pao |
 
 Este documento sirve como base viva para el desarrollo. Las decisiones abiertas se convertirán en acuerdos explícitos y cambios versionados; los ejemplos de rutas, datos e infraestructura no representan servicios ya implementados.

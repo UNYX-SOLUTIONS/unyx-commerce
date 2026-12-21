@@ -1,0 +1,28 @@
+import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+import { requireAuth } from "../../middleware/auth.js";
+import { requireCmsPermission } from "../cms/authorization.js";
+import * as controller from "./payments.controller.js";
+
+export const paymentsAdminRouter = Router();
+paymentsAdminRouter.use(requireAuth);
+const read = requireCmsPermission("cms:read");
+const finance = requireCmsPermission("cms:publish");
+paymentsAdminRouter.get("/providers", read, controller.adminProviders);
+paymentsAdminRouter.post("/configs", finance, controller.adminUpsertConfig);
+paymentsAdminRouter.put("/configs/:id", finance, controller.adminUpsertConfig);
+paymentsAdminRouter.post("/configs/:id/test", finance, controller.adminTestConfig);
+paymentsAdminRouter.get("/configs/:id/history", read, controller.adminConfigHistory);
+paymentsAdminRouter.get("/", read, controller.adminListPayments);
+paymentsAdminRouter.get("/reconciliation", read, controller.adminReconciliation);
+paymentsAdminRouter.get("/:id", read, controller.adminGetPayment);
+paymentsAdminRouter.post("/:id/reconcile", finance, controller.adminReconcile);
+
+export const paymentsStorefrontRouter = Router();
+const publicLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+paymentsStorefrontRouter.get("/:siteKey/orders/:orderNumber/payment-methods", publicLimiter, controller.publicPaymentMethods);
+paymentsStorefrontRouter.post("/:siteKey/orders/:orderNumber/payments", publicLimiter, controller.publicCreatePayment);
+paymentsStorefrontRouter.get("/:siteKey/orders/:orderNumber/payments/:paymentId", publicLimiter, controller.publicGetPayment);
+
+export const paymentsWebhookRouter = Router();
+paymentsWebhookRouter.post("/:provider/:configId", publicLimiter, controller.webhook);

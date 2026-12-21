@@ -1,10 +1,11 @@
-import type { MenuItem, MenuLocation } from "@prisma/client";
+﻿import type { MenuItem, MenuLocation } from "@prisma/client";
 import type { CmsBlockInput } from "@unyx-commerce/shared-schemas";
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { extractMediaIds } from "../cms/blocks.js";
 import { resolveMediaAssetMap } from "../cms/media.service.js";
 import { getThemeForStorefront } from "../cms/theme.service.js";
+import { getStorefrontGlobals } from "../cms/globals.service.js";
 import type { SiteScope } from "../cms/scope.js";
 
 async function resolvePublicSite(siteKey: string): Promise<SiteScope> {
@@ -72,10 +73,12 @@ export async function getStorefrontSite(siteKey: string) {
     getMenuForScope(scope, "FOOTER"),
   ]);
 
+  const globals = await getStorefrontGlobals(scope);
   return {
     site: publicSite(scope.site),
     theme,
     menus: { header, footer },
+    globals,
   };
 }
 
@@ -95,9 +98,12 @@ export async function getStorefrontPage(siteKey: string, slug: string) {
     throw new AppError(404, "PAGE_NOT_FOUND", "Página no encontrada o no publicada");
   }
 
-  const blocks = Array.isArray(page.publishedRevision.blocks)
+  const publishedBlocks = Array.isArray(page.publishedRevision.blocks)
     ? (page.publishedRevision.blocks as unknown as CmsBlockInput[])
     : [];
+  const blocks = publishedBlocks
+    .filter((block) => block.visible !== false)
+    .sort((a, b) => a.position - b.position);
   const assets = await resolveMediaAssetMap(scope, extractMediaIds(blocks));
   const theme = await getThemeForStorefront(scope);
 
@@ -108,6 +114,7 @@ export async function getStorefrontPage(siteKey: string, slug: string) {
       id: page.id,
       title: page.publishedRevision.title || page.title,
       slug: page.slug,
+      seo: page.seo ?? null,
       publishedAt: page.publishedAt ? page.publishedAt.toISOString() : null,
       revision: {
         version: page.publishedRevision.version,

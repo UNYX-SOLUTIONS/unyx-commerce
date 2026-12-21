@@ -1,0 +1,22 @@
+import { Router } from "express";
+import { requireAuth } from "../../middleware/auth.js";
+import { requireCmsPermission } from "../cms/authorization.js";
+import * as c from "./notifications.controller.js";
+
+export const notificationsAdminRouter = Router();
+notificationsAdminRouter.use(requireAuth);
+const read = requireCmsPermission("cms:read");
+const write = requireCmsPermission("cms:publish");
+notificationsAdminRouter.get("/templates", read, c.listTemplates);
+notificationsAdminRouter.get("/templates/:id", read, c.getTemplate);
+notificationsAdminRouter.put("/templates/:id/draft", write, c.saveDraft);
+notificationsAdminRouter.post("/templates/:id/publish", write, c.publish);
+notificationsAdminRouter.post("/templates/:id/revisions/:revisionId/restore", write, c.restore);
+notificationsAdminRouter.post("/templates/preview", read, c.preview);
+notificationsAdminRouter.post("/templates/:id/test", write, c.sendTest);
+notificationsAdminRouter.get("/rules", read, c.rules);
+notificationsAdminRouter.patch("/rules/:event", write, c.updateRule);
+notificationsAdminRouter.get("/mail-config", read, c.getMail);
+notificationsAdminRouter.put("/mail-config", write, c.saveMail);
+notificationsAdminRouter.post("/mail-config/test", write, c.testMail);
+notificationsAdminRouter.get("/deliveries", read, c.deliveries);

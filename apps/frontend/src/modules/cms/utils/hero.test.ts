@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import type { HeroBlock, MediaAssetDto, ThemeDto } from "@unyx-commerce/shared-types";
 import {
   createLocalHeroBlock,
@@ -25,6 +25,7 @@ function makeHero(overrides: Partial<HeroBlock["props"]> = {}): HeroBlock {
       mobileImageId: "mobile-img",
       focalPoint: { x: 0.4, y: 0.45 },
       imageFit: "cover",
+      decorativeStar: true,
       cta: { label: "Agenda ya", target: { type: "section", sectionKey: "asesorias" } },
       backgroundColor: "#390c0e",
       gradient: { enabled: true, from: "#390c0e", to: "#282322", angle: 135 },
@@ -55,8 +56,11 @@ const theme: ThemeDto = {
   id: "theme-1",
   siteId: "site-1",
   primaryColor: "#390c0e",
-  secondaryColor: "#F5E8B8",
+  secondaryColor: "#F5ECC7",
   accentColor: "#fed8a8",
+  backgroundColor: "#f6f2eb",
+  textColor: "#282322",
+  mutedTextColor: "#524342",
   headingFont: "Fraunces",
   bodyFont: "Manrope",
   buttonStyle: "pill",

@@ -1,4 +1,4 @@
-import { Eye, EyeOff } from "lucide-react";
+import { ChevronRight, Eye, EyeOff } from "lucide-react";
 import type { HeroBlock, HeroCtaTarget, HeroProps, MediaAssetDto } from "@unyx-commerce/shared-types";
 import InputField from "@/components/common/InputField";
 import MediaImagePicker from "@/modules/cms/components/MediaImagePicker";
@@ -15,6 +15,7 @@ export interface HeroInspectorProps {
   onChange: (nextBlock: HeroBlock) => void;
   onUploadImage: (file: File) => Promise<string | null | void>;
   uploading: boolean;
+  onCollapse?: () => void;
 }
 
 export default function HeroInspector({
@@ -23,6 +24,7 @@ export default function HeroInspector({
   onChange,
   onUploadImage,
   uploading,
+  onCollapse,
 }: HeroInspectorProps) {
   const { props } = block;
 
@@ -41,9 +43,22 @@ export default function HeroInspector({
           <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
             Propiedades de la sección
           </h2>
-          <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-700 dark:bg-blue-500/10 dark:text-blue-400">
-            Hero · esquema v{block.schemaVersion}
-          </span>
+          <div className="flex items-center gap-1">
+            <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-700 dark:bg-blue-500/10 dark:text-blue-400">
+              Hero · esquema v{block.schemaVersion}
+            </span>
+            {onCollapse && (
+              <button
+                type="button"
+                onClick={onCollapse}
+                aria-label="Contraer panel de propiedades"
+                title="Contraer panel de propiedades"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           Sección <span className="font-mono">{block.id}</span>
@@ -174,6 +189,16 @@ export default function HeroInspector({
             <option value="contain">Contener (muestra la imagen completa)</option>
           </select>
         </div>
+
+        <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+          <input
+            type="checkbox"
+            checked={props.decorativeStar}
+            onChange={(event) => patchProps({ decorativeStar: event.target.checked })}
+            className="h-4 w-4 accent-blue-500"
+          />
+          Mostrar estrella decorativa sobre el título
+        </label>
       </div>
 
       <div className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800">

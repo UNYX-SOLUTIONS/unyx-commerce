@@ -1,0 +1,35 @@
+import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+import { requireAuth } from "../../middleware/auth.js";
+import { requireCmsPermission } from "../cms/authorization.js";
+import * as controller from "./portal.controller.js";
+
+export const portalAdminRouter = Router();
+portalAdminRouter.use(requireAuth);
+const read = requireCmsPermission("cms:read");
+const write = requireCmsPermission("cms:publish");
+import { listOrderFulfillment, adminResendFulfillment, adminRevokeGrant } from "./fulfillment.service.js";
+import { resolveSiteScope } from "../cms/scope.js";
+import { getActor, getParam } from "../cms/cms.utils.js";
+const fulfillment = async (req: import("express").Request, res: import("express").Response) => { const actor = getActor(req); const scope = await resolveSiteScope(actor, { siteId: req.query.siteId, tenantId: req.query.tenantId }); res.json({ data: await listOrderFulfillment(scope.tenantId, scope.siteId, getParam(req, "id")) }); };
+const resend = async (req: import("express").Request, res: import("express").Response) => { const actor = getActor(req); const scope = await resolveSiteScope(actor, { siteId: req.query.siteId, tenantId: req.query.tenantId }); res.json(await adminResendFulfillment(scope.tenantId, scope.siteId, getParam(req, "id"), getParam(req, "grantId"), req.body?.generateNewLinks === true)); };
+const revoke = async (req: import("express").Request, res: import("express").Response) => { const actor = getActor(req); const scope = await resolveSiteScope(actor, { siteId: req.query.siteId, tenantId: req.query.tenantId }); res.json(await adminRevokeGrant(scope.tenantId, scope.siteId, getParam(req, "id"), getParam(req, "grantId"), typeof req.body?.reason === "string" ? req.body.reason : "Revocación administrativa")); };
+portalAdminRouter.get("/orders/:id/fulfillment", read, fulfillment);
+portalAdminRouter.post("/orders/:id/fulfillment/:grantId/resend", write, resend);
+portalAdminRouter.post("/orders/:id/fulfillment/:grantId/revoke", write, revoke);
+
+export const portalPublicRouter = Router();
+const limiter = rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false });
+portalPublicRouter.post("/:siteKey/customers/register", limiter, controller.register);
+portalPublicRouter.post("/:siteKey/customers/login", limiter, controller.login);
+portalPublicRouter.post("/:siteKey/customers/recover", limiter, controller.recover);
+portalPublicRouter.post("/:siteKey/customers/resend-verification", limiter, controller.resendVerification);
+portalPublicRouter.post("/:siteKey/customers/verify", limiter, controller.verifyEmail);
+portalPublicRouter.post("/:siteKey/customers/reset-password", limiter, controller.resetPassword);
+portalPublicRouter.get("/:siteKey/account", limiter, controller.account);
+portalPublicRouter.patch("/:siteKey/account", limiter, controller.updateProfile);
+portalPublicRouter.post("/:siteKey/account/password", limiter, controller.changePassword);
+portalPublicRouter.post("/:siteKey/account/downloads/:grantId/token", limiter, controller.grantToken);
+portalPublicRouter.post("/:siteKey/downloads/resolve", limiter, controller.resolveDownload);
+portalPublicRouter.post("/:siteKey/downloads/recover", limiter, controller.recoverDownloads);
+portalPublicRouter.post("/:siteKey/downloads/:grantId/file", limiter, controller.downloadFile);

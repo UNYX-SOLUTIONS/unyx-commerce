@@ -14,6 +14,7 @@ import type {
   MenuItemInput,
   PageCreateInput,
   PageDraftInput,
+  PagePublishInput,
   PageUpdateMetaInput,
   ThemeUpdateInput,
 } from "@unyx-commerce/shared-schemas";
@@ -86,10 +87,14 @@ export async function savePageDraft(
   return data;
 }
 
-export async function publishPage(scope: CmsScope, pageId: string): Promise<PageDetailDto> {
+export async function publishPage(
+  scope: CmsScope,
+  pageId: string,
+  input: PagePublishInput = {}
+): Promise<PageDetailDto> {
   const { data } = await api.post<PageDetailDto>(
     `/v1/admin/pages/${pageId}/publish`,
-    undefined,
+    input,
     { params: scopeParams(scope) }
   );
   return data;
@@ -217,6 +222,31 @@ export async function updateTheme(
   const { data } = await api.put<ThemeDto>("/v1/admin/theme", input, {
     params: scopeParams(scope),
   });
+  return data;
+}
+
+export async function publishTheme(scope: CmsScope, input?: ThemeUpdateInput): Promise<ThemeDto> {
+  const { data } = await api.post<ThemeDto>("/v1/admin/theme/publish", input ? { data: input } : {}, { params: scopeParams(scope) });
+  return data;
+}
+export async function saveGlobal(scope: CmsScope, key: string, input: unknown, expectedDraftRevisionId?: string) {
+  const { data } = await api.put(`/v1/admin/globals/${key}`, { data: input, expectedDraftRevisionId }, { params: scopeParams(scope) });
+  return data;
+}
+export async function publishGlobal(scope: CmsScope, key: string, input?: unknown, expectedDraftRevisionId?: string) {
+  const { data } = await api.post(`/v1/admin/globals/${key}/publish`, { data: input, expectedDraftRevisionId }, { params: scopeParams(scope) });
+  return data;
+}
+export async function restoreGlobal(scope: CmsScope, key: string, revisionId: string) {
+  const { data } = await api.post(`/v1/admin/globals/${key}/revisions/${revisionId}/restore`, {}, { params: scopeParams(scope) });
+  return data;
+}
+export async function listGlobals(scope: CmsScope) {
+  const { data } = await api.get("/v1/admin/globals", { params: scopeParams(scope) });
+  return data;
+}
+export async function updatePageSeo(scope: CmsScope, pageId: string, seo: unknown) {
+  const { data } = await api.put(`/v1/admin/pages/${pageId}/seo`, seo, { params: scopeParams(scope) });
   return data;
 }
 

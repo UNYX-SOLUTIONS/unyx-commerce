@@ -8,3 +8,6 @@ export const themeRouter = Router();
 themeRouter.use(requireAuth);
 themeRouter.get("/", requireCmsPermission("cms:read"), controller.get);
 themeRouter.put("/", requireCmsPermission("cms:write"), controller.update);
+themeRouter.post("/publish", requireCmsPermission("cms:publish"), controller.publish);
+themeRouter.get("/revisions", requireCmsPermission("cms:read"), controller.revisions);
+themeRouter.post("/revisions/:revisionId/restore", requireCmsPermission("cms:write"), controller.restore);

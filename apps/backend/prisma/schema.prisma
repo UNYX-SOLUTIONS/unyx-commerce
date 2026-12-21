@@ -55,9 +55,19 @@ model Tenant {
   pages         Page[]
   pageRevisions PageRevision[]
   themes        Theme[]
+  themeRevisions ThemeRevision[]
   mediaAssets   MediaAsset[]
   menus         Menu[]
   menuItems     MenuItem[]
+  globalContents GlobalContent[]
+  globalRevisions GlobalContentRevision[]
+  productCategories ProductCategory[]
+  products Product[]
+  customers Customer[]
+  carts Cart[]
+  orders Order[]
+  paymentProviderConfigs PaymentProviderConfig[]
+  payments Payment[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -77,11 +87,21 @@ model Site {
   pages         Page[]
   pageRevisions PageRevision[]
   themes        Theme[]
+  themeRevisions ThemeRevision[]
   mediaAssets   MediaAsset[]
   menus         Menu[]
   menuItems     MenuItem[]
+  globalContents GlobalContent[]
+  globalRevisions GlobalContentRevision[]
+  productCategories ProductCategory[]
+  products Product[]
+  customers Customer[]
+  carts Cart[]
+  orders Order[]
+  paymentProviderConfigs PaymentProviderConfig[]
+  payments Payment[]
   createdAt     DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  updatedAt     DateTime     @updatedAt
 
   @@index([tenantId])
 }
@@ -96,6 +116,8 @@ model User {
   tenantId      String?
   tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: SetNull)
   pageRevisions PageRevision[] @relation("RevisionAuthor")
+  themeRevisions ThemeRevision[] @relation("ThemeRevisionAuthor")
+  globalRevisions GlobalContentRevision[] @relation("GlobalRevisionAuthor")
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -116,6 +138,7 @@ model Page {
   publishedRevisionId String?       @unique
   publishedRevision   PageRevision? @relation("PagePublishedRevision", fields: [publishedRevisionId], references: [id], onDelete: SetNull)
   revisions           PageRevision[] @relation("PageRevisions")
+  seo                 Json?
   publishedAt         DateTime?
   archivedAt          DateTime?
   createdAt           DateTime      @default(now())
@@ -181,8 +204,11 @@ model Theme {
   siteId           String      @unique
   site             Site        @relation(fields: [siteId], references: [id], onDelete: Cascade)
   primaryColor     String      @default("#390c0e")
-  secondaryColor   String      @default("#F5E8B8")
+  secondaryColor   String      @default("#F5ECC7")
   accentColor      String      @default("#fed8a8")
+  backgroundColor  String      @default("#f6f2eb")
+  textColor        String      @default("#282322")
+  mutedTextColor   String      @default("#524342")
   headingFont      String      @default("Fraunces")
   bodyFont         String      @default("Manrope")
   buttonStyle      String      @default("pill")
@@ -192,10 +218,70 @@ model Theme {
   logoMedia        MediaAsset? @relation("ThemeLogo", fields: [logoMediaId], references: [id], onDelete: SetNull)
   faviconMediaId   String?
   faviconMedia     MediaAsset? @relation("ThemeFavicon", fields: [faviconMediaId], references: [id], onDelete: SetNull)
+  draftData        Json?
   revision         Int         @default(1)
+  revisions        ThemeRevision[]
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
+  @@index([tenantId, siteId])
+}
+
+model ThemeRevision {
+  id            String   @id @default(cuid())
+  themeId       String
+  theme         Theme    @relation(fields: [themeId], references: [id], onDelete: Cascade)
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId        String
+  site          Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  version       Int
+  data          Json
+  createdById   String?
+  createdBy     User?    @relation("ThemeRevisionAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  @@unique([themeId, version])
+  @@index([tenantId, siteId])
+}
+
+model GlobalContent {
+  id                  String        @id @default(cuid())
+  tenantId            String
+  tenant              Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId              String
+  site                Site          @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  key                 String
+  draftRevisionId     String?       @unique
+  draftRevision       GlobalContentRevision? @relation("GlobalDraftRevision", fields: [draftRevisionId], references: [id], onDelete: SetNull)
+  publishedRevisionId String?       @unique
+  publishedRevision   GlobalContentRevision? @relation("GlobalPublishedRevision", fields: [publishedRevisionId], references: [id], onDelete: SetNull)
+  revisions           GlobalContentRevision[] @relation("GlobalRevisions")
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  @@unique([siteId, key])
+  @@index([tenantId, siteId])
+}
+
+model GlobalContentRevision {
+  id              String   @id @default(cuid())
+  globalContentId String
+  globalContent   GlobalContent @relation("GlobalRevisions", fields: [globalContentId], references: [id], onDelete: Cascade)
+  draftFor        GlobalContent? @relation("GlobalDraftRevision")
+  publishedFor    GlobalContent? @relation("GlobalPublishedRevision")
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId          String
+  site            Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  version         Int
+  schemaVersion   Int      @default(1)
+  data            Json
+  createdById     String?
+  createdBy       User?    @relation("GlobalRevisionAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+
+  @@unique([globalContentId, version])
   @@index([tenantId, siteId])
 }
 
@@ -234,4 +320,899 @@ model MenuItem {
 
   @@index([menuId])
   @@index([tenantId, siteId])
+}
+
+enum ProductType {
+  DIGITAL
+  PHYSICAL
+  SERVICE
+  BOOKABLE_SERVICE
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum CommercialAvailability {
+  AVAILABLE
+  COMING_SOON
+  OUT_OF_STOCK
+  UNAVAILABLE
+}
+
+model ProductCategory {
+  id           String   @id @default(cuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId       String
+  site         Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  name         String
+  slug         String
+  description  String   @default("")
+  imageMediaId String?
+  parentId     String?
+  parent       ProductCategory? @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children     ProductCategory[] @relation("CategoryTree")
+  order        Int      @default(0)
+  visible      Boolean  @default(true)
+  status       ProductStatus @default(DRAFT)
+  publishedData Json?
+  seo          Json?
+  publishedAt  DateTime?
+  archivedAt   DateTime?
+  assignments  ProductCategoryAssignment[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([siteId, slug])
+  @@index([tenantId, siteId])
+}
+
+model Product {
+  id              String   @id @default(cuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId          String
+  site            Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  name            String
+  slug            String
+  sku             String?
+  type            ProductType
+  shortDescription String  @default("")
+  description     String   @default("")
+  primaryImageId  String?
+  priceCents      Int?
+  compareAtPriceCents Int?
+  currency        String   @default("USD")
+  taxConfig       Json?
+  status          ProductStatus @default(DRAFT)
+  availability    CommercialAvailability @default(AVAILABLE)
+  visible         Boolean  @default(true)
+  featured        Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  attributes      Json?
+  publishedData   Json?
+  seo             Json?
+  publishedAt     DateTime?
+  archivedAt      DateTime?
+  categories      ProductCategoryAssignment[]
+  images          ProductImage[]
+  variants        ProductVariant[]
+  digitalAssets   DigitalAsset[]
+  relatedFrom     ProductRelation[] @relation("ProductRelationFrom")
+  relatedTo       ProductRelation[] @relation("ProductRelationTo")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([siteId, slug])
+  @@index([tenantId, siteId, status])
+  @@index([siteId, sku])
+}
+
+model ProductCategoryAssignment {
+  id         String   @id @default(cuid())
+  tenantId   String
+  siteId     String
+  productId  String
+  product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  categoryId String
+  category   ProductCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdAt  DateTime @default(now())
+
+  @@unique([productId, categoryId])
+  @@index([tenantId, siteId])
+}
+
+model ProductImage {
+  id           String @id @default(cuid())
+  tenantId     String
+  siteId       String
+  productId    String
+  product      Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  mediaAssetId String
+  altText      String @default("")
+  position     Int    @default(0)
+  createdAt    DateTime @default(now())
+
+  @@unique([productId, mediaAssetId])
+  @@index([tenantId, siteId])
+}
+
+model ProductVariant {
+  id         String @id @default(cuid())
+  tenantId   String
+  siteId     String
+  productId  String
+  product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name       String
+  sku        String?
+  priceCents Int?
+  stock      Int?
+  attributes Json?
+  active     Boolean @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([productId, sku])
+  @@index([tenantId, siteId])
+}
+
+model ProductAttribute {
+  id        String @id @default(cuid())
+  tenantId  String
+  siteId    String
+  productId String
+  name      String
+  values    Json
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, siteId, productId])
+}
+
+model DigitalAsset {
+  id               String @id @default(cuid())
+  tenantId         String
+  siteId           String
+  productId        String
+  product          Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  fileName         String
+  originalName     String
+  mimeType         String
+  sizeBytes        Int
+  checksum         String
+  version          Int    @default(1)
+  active           Boolean @default(true)
+  maxDownloads     Int?
+  accessPeriodDays Int?
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([tenantId, siteId, productId])
+}
+
+model ProductRelation {
+  id              String @id @default(cuid())
+  tenantId        String
+  siteId          String
+  productId       String
+  product         Product @relation("ProductRelationFrom", fields: [productId], references: [id], onDelete: Cascade)
+  relatedProductId String
+  relatedProduct  Product @relation("ProductRelationTo", fields: [relatedProductId], references: [id], onDelete: Restrict)
+  position        Int    @default(0)
+  createdAt       DateTime @default(now())
+
+  @@unique([productId, relatedProductId])
+  @@index([tenantId, siteId])
+}
+
+enum CustomerAccountStatus {
+  GUEST
+  ACTIVE
+  DISABLED
+}
+
+model Customer {
+  id              String   @id @default(cuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId          String
+  site            Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  email           String
+  firstName       String
+  lastName        String
+  phone           String?
+  country         String?
+  idType          String?
+  idNumber        String?
+  passwordHash    String?
+  accountStatus   CustomerAccountStatus @default(GUEST)
+  emailVerifiedAt DateTime?
+  marketingOptIn  Boolean  @default(false)
+  addresses       Json?
+  lastActivityAt  DateTime?
+  verificationTokenHash String?
+  verificationTokenExpiresAt DateTime?
+  passwordResetTokenHash String?
+  passwordResetTokenExpiresAt DateTime?
+  sessionVersion  Int      @default(0)
+  carts           Cart[]
+  orders          Order[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([siteId, email])
+  @@index([tenantId, siteId])
+}
+
+enum CartStatus {
+  ACTIVE
+  CONVERTED
+  ABANDONED
+}
+
+model Cart {
+  id             String   @id @default(cuid())
+  tenantId       String
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId         String
+  site           Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  customerId     String?
+  customer       Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  guestTokenHash String?
+  status         CartStatus @default(ACTIVE)
+  currency       String   @default("USD")
+  expiresAt      DateTime
+  items          CartItem[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([siteId, guestTokenHash])
+  @@index([tenantId, siteId, status])
+}
+
+model CartItem {
+  id             String   @id @default(cuid())
+  cartId         String
+  cart           Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  tenantId       String
+  siteId         String
+  productId      String
+  variantId      String?
+  quantity       Int      @default(1)
+  unitPriceCents Int?
+  currency       String   @default("USD")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([cartId])
+  @@index([tenantId, siteId, productId])
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  PROCESSING
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  AUTHORIZED
+  PAID
+  FAILED
+  VOIDED
+  CANCELLED
+  EXPIRED
+  UNCERTAIN
+  PENDING_RECONCILIATION
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentEnvironment {
+  SANDBOX
+  PRODUCTION
+}
+
+enum PaymentAttemptStatus {
+  PENDING
+  PROCESSING
+  REQUIRES_ACTION
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  EXPIRED
+  UNCERTAIN
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSED
+  DUPLICATE
+  FAILED
+  REJECTED
+}
+
+enum ReconciliationStatus {
+  PENDING
+  RESOLVED
+  INCIDENT
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum FulfillmentStatus {
+  PENDING
+  PROCESSING
+  DELIVERED
+  FAILED
+  NOT_APPLICABLE
+}
+
+model OrderSequence {
+  siteId     String
+  year       Int
+  lastNumber Int
+
+  @@id([siteId, year])
+}
+
+model Order {
+  id                String   @id @default(cuid())
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId            String
+  site              Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  customerId        String?
+  customer          Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  orderNumber       String
+  buyer             Json
+  billing           Json?
+  currency          String   @default("USD")
+  subtotalCents     Int
+  discountCents     Int      @default(0)
+  taxCents          Int      @default(0)
+  totalCents        Int
+  status            OrderStatus @default(PENDING_PAYMENT)
+  paymentStatus     PaymentStatus @default(PENDING)
+  fulfillmentStatus FulfillmentStatus @default(PENDING)
+  termsVersion      String
+  termsAcceptedAt   DateTime
+  marketingOptIn    Boolean  @default(false)
+  idempotencyKey    String?
+  publicTokenHash   String?
+  adminNotes        String?
+  paymentProvider   String?
+  paymentReference  String?
+  items             OrderItem[]
+  history           OrderStatusHistory[]
+  events            OrderEvent[]
+  payments          Payment[]
+  cancelledAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([siteId, orderNumber])
+  @@unique([siteId, idempotencyKey])
+  @@index([tenantId, siteId, status])
+  @@index([tenantId, siteId, createdAt])
+}
+
+model OrderItem {
+  id                  String   @id @default(cuid())
+  orderId             String
+  order               Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  tenantId            String
+  siteId              String
+  productId           String
+  variantId           String?
+  productName         String
+  sku                 String?
+  productType         ProductType
+  imageUrl            String?
+  quantity            Int
+  unitPriceCents      Int
+  subtotalCents       Int
+  discountCents       Int      @default(0)
+  taxCents            Int      @default(0)
+  totalCents          Int
+  currency            String
+  taxConfig           Json?
+  digitalAssetId      String?
+  digitalAssetVersion Int?
+  metadata            Json?
+  createdAt           DateTime @default(now())
+
+  @@index([tenantId, siteId, productId])
+}
+
+model OrderStatusHistory {
+  id               String   @id @default(cuid())
+  orderId          String
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  tenantId         String
+  siteId           String
+  fromStatus       OrderStatus?
+  toStatus         OrderStatus?
+  paymentFrom      PaymentStatus?
+  paymentTo        PaymentStatus?
+  fulfillmentFrom  FulfillmentStatus?
+  fulfillmentTo    FulfillmentStatus?
+  note             String?
+  changedById      String?
+  createdAt        DateTime @default(now())
+
+  @@index([orderId])
+}
+
+model OrderEvent {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  tenantId  String
+  siteId    String
+  type      String
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+}
+model PaymentProviderConfig {
+  id                    String   @id @default(cuid())
+  tenantId              String
+  tenant                Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId                String
+  site                  Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  provider              String
+  displayName           String
+  environment           PaymentEnvironment
+  enabled               Boolean  @default(false)
+  currencies            String[]
+  accountReference      String?
+  credentialsCiphertext String?
+  credentialFields      Json?
+  priority              Int      @default(0)
+  capabilities          Json?
+  validatedAt           DateTime?
+  lastConfiguredAt      DateTime @default(now())
+  payments              Payment[]
+  history               PaymentConfigHistory[]
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([siteId, provider, environment])
+  @@index([tenantId, siteId])
+}
+
+model PaymentConfigHistory {
+  id            String   @id @default(cuid())
+  configId      String
+  config        PaymentProviderConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  tenantId      String
+  siteId        String
+  action        String
+  changes       Json
+  changedById   String?
+  createdAt     DateTime @default(now())
+
+  @@index([configId])
+}
+
+model Payment {
+  id                    String   @id @default(cuid())
+  tenantId              String
+  tenant                Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId                String
+  site                  Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  orderId               String
+  order                 Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  providerConfigId      String
+  providerConfig        PaymentProviderConfig @relation(fields: [providerConfigId], references: [id], onDelete: Restrict)
+  provider              String
+  environment           PaymentEnvironment
+  status                PaymentStatus @default(PENDING)
+  amountCents           Int
+  confirmedAmountCents  Int?
+  currency              String
+  externalReference     String?
+  idempotencyKey        String
+  failureCode           String?
+  failureMessage        String?
+  metadata              Json?
+  attempts              PaymentAttempt[]
+  events                PaymentEvent[]
+  history               PaymentStatusHistory[]
+  reconciliations       PaymentReconciliation[]
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([siteId, idempotencyKey])
+  @@index([tenantId, siteId, status])
+  @@index([orderId])
+}
+
+model PaymentAttempt {
+  id                  String   @id @default(cuid())
+  paymentId           String
+  payment             Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  tenantId            String
+  siteId              String
+  attemptNumber       Int
+  status              PaymentAttemptStatus @default(PENDING)
+  externalReference   String?
+  requestPayload      Json?
+  responsePayload     Json?
+  errorCode           String?
+  errorMessage        String?
+  startedAt           DateTime @default(now())
+  finishedAt          DateTime?
+  createdAt           DateTime @default(now())
+
+  @@unique([paymentId, attemptNumber])
+  @@index([tenantId, siteId])
+}
+
+model PaymentEvent {
+  id                String   @id @default(cuid())
+  paymentId         String?
+  payment           Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  orderId           String
+  tenantId          String
+  siteId            String
+  provider          String
+  environment       PaymentEnvironment
+  externalEventId   String?
+  type              String
+  normalizedStatus  PaymentStatus?
+  payload           Json?
+  result            String?
+  processedAt       DateTime?
+  createdAt         DateTime @default(now())
+
+  @@unique([siteId, provider, environment, externalEventId])
+  @@index([tenantId, siteId, orderId])
+}
+
+model PaymentWebhookEvent {
+  id                  String   @id @default(cuid())
+  provider            String
+  environment         PaymentEnvironment
+  providerConfigId    String?
+  tenantId            String?
+  siteId              String?
+  externalEventId     String?
+  rawBodySha256       String
+  signatureValid      Boolean  @default(false)
+  status              WebhookEventStatus @default(RECEIVED)
+  error               String?
+  headersSanitized    Json?
+  payloadSanitized    Json?
+  receivedAt          DateTime @default(now())
+  processedAt         DateTime?
+
+  @@index([provider, environment, externalEventId])
+  @@index([tenantId, siteId])
+}
+
+model PaymentStatusHistory {
+  id          String   @id @default(cuid())
+  paymentId   String
+  payment     Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  tenantId    String
+  siteId      String
+  fromStatus  PaymentStatus?
+  toStatus    PaymentStatus
+  note        String?
+  createdAt   DateTime @default(now())
+
+  @@index([paymentId])
+}
+
+model PaymentReconciliation {
+  id                    String   @id @default(cuid())
+  paymentId             String
+  payment               Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  tenantId              String
+  siteId                String
+  status                ReconciliationStatus @default(PENDING)
+  issueType             String
+  expectedAmountCents   Int?
+  confirmedAmountCents  Int?
+  expectedCurrency      String?
+  confirmedCurrency     String?
+  notes                 String?
+  resolvedAt            DateTime?
+  createdById           String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([tenantId, siteId, status])
+  @@index([paymentId])
+}
+
+model OutboxEvent {
+  id            String   @id @default(cuid())
+  tenantId      String
+  siteId        String
+  aggregateType String
+  aggregateId   String
+  type          String
+  dedupeKey     String?  @unique
+  payload       Json?
+  status        OutboxStatus @default(PENDING)
+  attempts      Int      @default(0)
+  maxAttempts   Int      @default(5)
+  lockedAt      DateTime?
+  lockedBy      String?
+  lastError     String?
+  availableAt   DateTime @default(now())
+  processedAt   DateTime?
+  createdAt     DateTime @default(now())
+
+  @@index([tenantId, siteId, status])
+}
+enum FulfillmentGrantStatus {
+  ENABLED
+  REVOKED
+  EXPIRED
+  ERROR
+}
+
+enum NotificationTemplateStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum NotificationJobStatus {
+  PENDING
+  PROCESSING
+  ACCEPTED
+  FAILED
+  UNCERTAIN
+  CANCELLED
+}
+
+enum NotificationEnvironment {
+  SANDBOX
+  PRODUCTION
+}
+
+model DigitalFulfillment {
+  id             String   @id @default(cuid())
+  tenantId       String
+  siteId         String
+  orderId        String
+  orderItemId    String   @unique
+  status         String   @default("PENDING")
+  emailStatus    String   @default("PENDING")
+  environment    PaymentEnvironment @default(SANDBOX)
+  enabledAt      DateTime?
+  error          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  events         FulfillmentEvent[]
+
+  @@index([tenantId, siteId, orderId])
+}
+
+model FulfillmentEvent {
+  id             String   @id @default(cuid())
+  fulfillmentId  String?
+  fulfillment    DigitalFulfillment? @relation(fields: [fulfillmentId], references: [id], onDelete: SetNull)
+  tenantId       String
+  siteId         String
+  orderId        String
+  type           String
+  payload        Json?
+  createdAt      DateTime @default(now())
+
+  @@index([tenantId, siteId, orderId])
+}
+
+model DownloadGrant {
+  id                String   @id @default(cuid())
+  tenantId          String
+  siteId            String
+  orderId           String
+  orderItemId       String   @unique
+  customerId        String?
+  buyerEmail        String
+  productId         String
+  productName       String
+  digitalAssetId    String
+  assetVersion      Int
+  fileName          String
+  status            FulfillmentGrantStatus @default(ENABLED)
+  environment       PaymentEnvironment @default(SANDBOX)
+  policySnapshot    Json
+  maxDownloads      Int?
+  downloadsUsed     Int      @default(0)
+  accessStartsAt    DateTime @default(now())
+  accessExpiresAt   DateTime?
+  lastDownloadAt    DateTime?
+  revokedAt         DateTime?
+  revocationReason  String?
+  tokens            DownloadToken[]
+  logs              DownloadLog[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([tenantId, siteId, orderId])
+  @@index([tenantId, siteId, buyerEmail])
+}
+
+model DownloadToken {
+  id          String   @id @default(cuid())
+  tenantId    String
+  siteId      String
+  grantId     String
+  grant       DownloadGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  tokenHash   String   @unique
+  scope       String   @default("DOWNLOAD")
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId, siteId, grantId])
+}
+
+model DownloadLog {
+  id           String   @id @default(cuid())
+  tenantId     String
+  siteId       String
+  grantId      String
+  grant        DownloadGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  orderId      String
+  orderItemId  String
+  tokenId      String?
+  status       String
+  reason       String?
+  bytes        Int?
+  ipHash       String?
+  createdAt    DateTime @default(now())
+
+  @@index([tenantId, siteId, grantId])
+}
+
+model MailTransportConfig {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  siteId             String
+  environment        NotificationEnvironment @default(SANDBOX)
+  host               String
+  port               Int
+  secure             Boolean  @default(false)
+  usernameCiphertext String?
+  passwordCiphertext String?
+  fromName           String
+  fromEmail          String
+  replyToEmail       String?
+  siteUrl            String
+  enabled            Boolean  @default(false)
+  validatedAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([siteId, environment])
+}
+
+model NotificationTemplate {
+  id               String   @id @default(cuid())
+  tenantId         String
+  siteId           String
+  key              String
+  name             String
+  event            String
+  status           NotificationTemplateStatus @default(DRAFT)
+  draftData        Json
+  publishedData    Json?
+  draftVersion     Int      @default(1)
+  publishedVersion Int      @default(0)
+  publishedAt      DateTime?
+  revisions        NotificationTemplateRevision[]
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([siteId, key])
+  @@index([tenantId, siteId])
+}
+
+model NotificationTemplateRevision {
+  id           String   @id @default(cuid())
+  templateId   String
+  template     NotificationTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  tenantId     String
+  siteId       String
+  version      Int
+  action       String   @default("DRAFT")
+  data         Json
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  @@unique([templateId, version])
+}
+
+model NotificationRule {
+  id         String   @id @default(cuid())
+  tenantId   String
+  siteId     String
+  event      String
+  templateId String?
+  enabled    Boolean  @default(true)
+  mandatory  Boolean  @default(false)
+  config     Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([siteId, event])
+}
+
+model NotificationJob {
+  id              String   @id @default(cuid())
+  tenantId        String
+  siteId          String
+  event           String
+  templateId      String?
+  templateVersion Int?
+  orderId         String?
+  recipientEmail  String
+  recipientName   String?
+  environment     NotificationEnvironment @default(SANDBOX)
+  payload         Json?
+  dedupeKey       String?  @unique
+  status          NotificationJobStatus @default(PENDING)
+  attempts        Int      @default(0)
+  maxAttempts     Int      @default(5)
+  availableAt     DateTime @default(now())
+  lockedAt        DateTime?
+  lastError       String?
+  sentAt          DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([tenantId, siteId, status])
+}
+
+model NotificationDelivery {
+  id               String   @id @default(cuid())
+  tenantId         String
+  siteId           String
+  jobId            String?
+  templateId       String?
+  templateVersion  Int?
+  event            String
+  orderId          String?
+  recipientEmail   String
+  environment      NotificationEnvironment @default(SANDBOX)
+  status           NotificationJobStatus @default(PENDING)
+  attempts         Int      @default(0)
+  transportMessageId String?
+  error            String?
+  sentAt           DateTime?
+  createdAt        DateTime @default(now())
+
+  @@index([tenantId, siteId, createdAt])
+}
+
+model NotificationEvent {
+  id        String   @id @default(cuid())
+  tenantId  String
+  siteId    String
+  type      String
+  aggregateId String?
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, siteId, type])
 }

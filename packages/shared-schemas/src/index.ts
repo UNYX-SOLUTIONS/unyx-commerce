@@ -132,6 +132,7 @@ export const heroPropsSchema = z
       })
       .strict(),
     imageFit: z.enum(["cover", "contain"]),
+    decorativeStar: z.boolean().default(true),
     cta: z
       .object({
         label: z.string().trim().max(80),
@@ -166,7 +167,128 @@ export const heroBlockSchema = z
   })
   .strict();
 
-export const cmsBlockSchema = z.discriminatedUnion("type", [heroBlockSchema]);
+const mediaIdSchema = z.string().trim().min(1).max(64).nullable();
+const focalPointSchema = z
+  .object({ x: z.coerce.number().min(0).max(1), y: z.coerce.number().min(0).max(1) })
+  .strict();
+const gradientSchema = z
+  .object({
+    enabled: z.boolean(),
+    from: hexColorSchema,
+    to: hexColorSchema,
+    angle: z.coerce.number().int().min(0).max(360),
+  })
+  .strict();
+const ctaSchema = z.object({ label: z.string().trim().max(80), target: heroCtaTargetSchema }).strict();
+const blockBase = {
+  id: z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9_-]+$/, "Identificador de sección inválido"),
+  schemaVersion: z.literal(1),
+  position: z.coerce.number().int().min(0).max(100),
+  visible: z.boolean(),
+};
+
+export const wordsBarPropsSchema = z
+  .object({
+    words: z.array(z.string().trim().min(1).max(40)).min(1).max(12),
+    separator: z.string().trim().min(1).max(8),
+    textColor: hexColorSchema,
+    backgroundColor: hexColorSchema,
+    gradient: gradientSchema,
+    animationEnabled: z.boolean(),
+    animationDurationSec: z.coerce.number().int().min(5).max(60),
+  })
+  .strict();
+export const wordsBarBlockSchema = z.object({ ...blockBase, type: z.literal("wordsBar"), props: wordsBarPropsSchema }).strict();
+
+export const aboutPropsSchema = z
+  .object({
+    eyebrow: z.string().trim().min(1).max(80),
+    title: z.string().trim().min(1).max(160),
+    bio: z.string().trim().max(1600),
+    primaryImageId: mediaIdSchema,
+    secondaryImageId: mediaIdSchema,
+    primaryFocalPoint: focalPointSchema,
+    secondaryFocalPoint: focalPointSchema,
+    imageFit: z.enum(["cover", "contain"]),
+    cta: ctaSchema,
+    showStamp: z.boolean(),
+    stampText: z.string().trim().max(80),
+  })
+  .strict();
+export const aboutBlockSchema = z.object({ ...blockBase, type: z.literal("about"), props: aboutPropsSchema }).strict();
+
+export const advisoryStepSchema = z.object({ number: z.string().trim().min(1).max(4), title: z.string().trim().min(1).max(120) }).strict();
+export const advisoryServiceSchema = z.object({ slug: cmsSlugSchema, productId: z.string().trim().min(1).max(64).nullable().optional(), imageMediaId: mediaIdSchema, focalPoint: focalPointSchema }).strict();
+export const advisoryPropsSchema = z
+  .object({
+    eyebrow: z.string().trim().min(1).max(80),
+    title: z.string().trim().min(1).max(180),
+    description: z.string().trim().max(800),
+    highlight: z.string().trim().max(300),
+    showStar: z.boolean(),
+    steps: z.array(advisoryStepSchema).min(1).max(8),
+    services: z.array(advisoryServiceSchema).min(1).max(6),
+  })
+  .strict();
+export const advisoryBlockSchema = z.object({ ...blockBase, type: z.literal("advisory"), props: advisoryPropsSchema }).strict();
+
+export const shopGuideSchema = z.object({ guideId: cmsSlugSchema, productId: z.string().trim().min(1).max(64).nullable().optional(), imageMediaId: mediaIdSchema, focalPoint: focalPointSchema }).strict();
+export const shopPropsSchema = z
+  .object({
+    eyebrow: z.string().trim().min(1).max(80),
+    title: z.string().trim().min(1).max(160),
+    subtitle: z.string().trim().max(120),
+    description: z.string().trim().max(800),
+    cta: ctaSchema,
+    guides: z.array(shopGuideSchema).min(1).max(6),
+  })
+  .strict();
+export const shopBlockSchema = z.object({ ...blockBase, type: z.literal("shop"), props: shopPropsSchema }).strict();
+
+export const newsletterPropsSchema = z
+  .object({
+    eyebrow: z.string().trim().min(1).max(80),
+    title: z.string().trim().min(1).max(160),
+    description: z.string().trim().max(800),
+    emailPlaceholder: z.string().trim().min(1).max(80),
+    buttonText: z.string().trim().min(1).max(80),
+    showContactLinks: z.boolean(),
+  })
+  .strict();
+export const newsletterBlockSchema = z.object({ ...blockBase, type: z.literal("newsletter"), props: newsletterPropsSchema }).strict();
+
+export const legalDocumentPropsSchema = z
+  .object({
+    eyebrow: z.string().trim().min(1).max(80),
+    markdown: z.string().min(1).max(120000),
+  })
+  .strict();
+export const legalDocumentBlockSchema = z.object({ ...blockBase, type: z.literal("legalDocument"), props: legalDocumentPropsSchema }).strict();
+
+export const pageIntroPropsSchema = z
+  .object({
+    eyebrow: z.string().trim().max(80),
+    title: z.string().trim().min(1).max(180),
+    description: z.string().trim().max(1200),
+    primaryCta: ctaSchema,
+    secondaryCta: ctaSchema,
+    imageMediaId: mediaIdSchema,
+    imageAlt: z.string().trim().max(200),
+    note: z.string().trim().max(500),
+  })
+  .strict();
+export const pageIntroBlockSchema = z.object({ ...blockBase, type: z.literal("pageIntro"), props: pageIntroPropsSchema }).strict();
+
+export const cmsBlockSchema = z.discriminatedUnion("type", [
+  heroBlockSchema,
+  wordsBarBlockSchema,
+  aboutBlockSchema,
+  advisoryBlockSchema,
+  shopBlockSchema,
+  newsletterBlockSchema,
+  legalDocumentBlockSchema,
+  pageIntroBlockSchema,
+]);
 
 export const pageBlocksSchema = z
   .array(cmsBlockSchema)
@@ -202,8 +324,27 @@ export const pageUpdateMetaSchema = z
 
 export const pageDraftSchema = z
   .object({
-    title: z.string().trim().min(1).max(160).optional(),
+    title: z
+      .string()
+      .trim()
+      .min(1, "El título de la página es obligatorio")
+      .max(160, "El título de la página no puede superar 160 caracteres")
+      .optional(),
     blocks: pageBlocksSchema,
+    expectedDraftRevisionId: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict();
+
+export const pagePublishSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, "El título de la página es obligatorio")
+      .max(160, "El título de la página no puede superar 160 caracteres")
+      .optional(),
+    blocks: pageBlocksSchema.optional(),
+    expectedDraftRevisionId: z.string().trim().min(1).max(64).optional(),
   })
   .strict();
 
@@ -233,6 +374,9 @@ export const themeUpdateSchema = z
     primaryColor: hexColorSchema,
     secondaryColor: hexColorSchema,
     accentColor: hexColorSchema,
+    backgroundColor: hexColorSchema,
+    textColor: hexColorSchema,
+    mutedTextColor: hexColorSchema,
     headingFont: z.enum(allowedThemeFonts),
     bodyFont: z.enum(allowedThemeFonts),
     buttonStyle: z.enum(allowedButtonStyles),
@@ -242,6 +386,50 @@ export const themeUpdateSchema = z
     faviconMediaId: z.string().trim().min(1).max(64).nullable(),
   })
   .strict();
+
+export const seoSchema = z
+  .object({
+    title: z.string().trim().max(160),
+    description: z.string().trim().max(320),
+    ogImageMediaId: mediaIdSchema,
+    canonicalUrl: z.string().trim().max(500).refine((v) => v === "" || isHttpsUrl(v), "URL canónica inválida"),
+    indexable: z.boolean(),
+  })
+  .strict();
+
+export const headerGlobalSchema = z
+  .object({
+    brandText: z.string().trim().min(1).max(80),
+    logoMediaId: mediaIdSchema,
+    showAccount: z.boolean(),
+    showCart: z.boolean(),
+    showMenuButton: z.boolean(),
+  })
+  .strict();
+
+export const footerLinkSchema = ctaSchema;
+export const footerGlobalSchema = z
+  .object({
+    brandTagline: z.string().trim().max(240),
+    contactEmail: z.string().trim().email().or(z.literal("")),
+    instagramUrl: z.string().trim().max(500).refine((v) => v === "" || isHttpsUrl(v), "URL inválida"),
+    tiktokUrl: z.string().trim().max(500).refine((v) => v === "" || isHttpsUrl(v), "URL inválida"),
+    exploreTitle: z.string().trim().min(1).max(60),
+    connectTitle: z.string().trim().min(1).max(60),
+    signatureText: z.string().trim().min(1).max(80),
+    copyrightText: z.string().trim().min(1).max(200),
+    legalLinks: z.array(z.object({ label: z.string().trim().min(1).max(80), href: z.string().trim().min(1).max(500) }).strict()).max(6),
+    developerName: z.string().trim().min(1).max(80),
+    developerUrl: z.string().trim().max(500).refine(isHttpsUrl, "URL inválida"),
+    showDeveloperCredit: z.boolean(),
+  })
+  .strict();
+export const globalContentSchema = z.discriminatedUnion("key", [
+  z.object({ key: z.literal("HEADER"), data: headerGlobalSchema }).strict(),
+  z.object({ key: z.literal("FOOTER"), data: footerGlobalSchema }).strict(),
+  z.object({ key: z.literal("SEO"), data: seoSchema }).strict(),
+]);
+export const globalPublishSchema = z.object({ data: z.unknown().optional(), expectedDraftRevisionId: z.string().trim().min(1).max(64).optional() }).strict();
 
 export const menuItemInputSchema = z
   .object({
@@ -301,9 +489,21 @@ export type HeroCtaTargetInput = z.infer<typeof heroCtaTargetSchema>;
 export type HeroPropsInput = z.infer<typeof heroPropsSchema>;
 export type HeroBlockInput = z.infer<typeof heroBlockSchema>;
 export type CmsBlockInput = z.infer<typeof cmsBlockSchema>;
+export type WordsBarBlockInput = z.infer<typeof wordsBarBlockSchema>;
+export type AboutBlockInput = z.infer<typeof aboutBlockSchema>;
+export type AdvisoryBlockInput = z.infer<typeof advisoryBlockSchema>;
+export type ShopBlockInput = z.infer<typeof shopBlockSchema>;
+export type NewsletterBlockInput = z.infer<typeof newsletterBlockSchema>;
+export type LegalDocumentBlockInput = z.infer<typeof legalDocumentBlockSchema>;
+export type PageIntroBlockInput = z.infer<typeof pageIntroBlockSchema>;
+export type SeoInput = z.infer<typeof seoSchema>;
+export type HeaderGlobalInput = z.infer<typeof headerGlobalSchema>;
+export type FooterGlobalInput = z.infer<typeof footerGlobalSchema>;
+export type GlobalContentInput = z.infer<typeof globalContentSchema>;
 export type PageCreateInput = z.infer<typeof pageCreateSchema>;
 export type PageUpdateMetaInput = z.infer<typeof pageUpdateMetaSchema>;
 export type PageDraftInput = z.infer<typeof pageDraftSchema>;
+export type PagePublishInput = z.infer<typeof pagePublishSchema>;
 export type MediaQueryInput = z.infer<typeof mediaQuerySchema>;
 export type MediaAltInput = z.infer<typeof mediaAltSchema>;
 export type ThemeUpdateInput = z.infer<typeof themeUpdateSchema>;
