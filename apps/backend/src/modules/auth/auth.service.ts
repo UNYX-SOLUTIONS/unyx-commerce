@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "../../config/prisma.js";
 import { signToken } from "../../middleware/auth.js";
 import { AppError } from "../../middleware/errorHandler.js";
+import { acceptAdminAccess } from "../provisioning/admins.service.js";
 
 export interface LoginCredentials {
   email: string;
@@ -53,7 +54,11 @@ export async function changePassword(
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 10);
-  await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+  await prisma.user.update({ where: { id: userId }, data: { passwordHash, sessionVersion: { increment: 1 } } });
 
   return { ok: true };
+}
+
+export async function acceptAdminAccessLink(input: { token: string; password: string }) {
+  return acceptAdminAccess(input);
 }

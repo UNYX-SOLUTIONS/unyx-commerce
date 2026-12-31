@@ -6,6 +6,43 @@ x-logging: &default-logging
     max-size: "${LOG_MAX_SIZE:-10m}"
     max-file: "${LOG_MAX_FILE:-5}"
 
+# Variables comunes a backend y worker. Mantener una sola fuente evita divergencias
+# (p. ej. CORS_ORIGIN olvidado en worker) y cubre todas las claves de config/env.ts.
+x-app-env: &app-env
+  NODE_ENV: ${NODE_ENV:-production}
+  APP_ENV: ${APP_ENV:-staging}
+  APP_VERSION: ${APP_VERSION:-0.1.0}
+  ADMIN_DOMAIN: ${ADMIN_DOMAIN:-dev.commerce.unyxsolutions.com}
+  API_DOMAIN: ${API_DOMAIN:-api.dev.commerce.unyxsolutions.com}
+  STOREFRONT_DOMAIN: ${STOREFRONT_DOMAIN:-}
+  STOREFRONT_ALLOWED_ORIGINS: ${STOREFRONT_ALLOWED_ORIGINS:-}
+  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  JWT_SECRET: ${JWT_SECRET}
+  CORS_ORIGIN: ${CORS_ORIGIN}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  LOGIN_RATE_LIMIT_MAX: ${LOGIN_RATE_LIMIT_MAX:-10}
+  TZ: ${TZ:-America/Guayaquil}
+  UPLOAD_DIR: /data/uploads
+  PRIVATE_UPLOAD_DIR: /data/private
+  PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-true}
+  PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY}
+  NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-true}
+  SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-}
+  STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://dev.commerce.unyxsolutions.com}
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
+  BOOKING_HOLD_TTL_MINUTES: ${BOOKING_HOLD_TTL_MINUTES:-15}
+  STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+  STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
+  STORAGE_S3_REGION: ${STORAGE_S3_REGION:-us-east-1}
+  STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
+  STORAGE_S3_ACCESS_KEY: ${STORAGE_S3_ACCESS_KEY:-}
+  STORAGE_S3_SECRET_KEY: ${STORAGE_S3_SECRET_KEY:-}
+  STORAGE_S3_FORCE_PATH_STYLE: ${STORAGE_S3_FORCE_PATH_STYLE:-true}
+  STORAGE_S3_PREFIX: ${STORAGE_S3_PREFIX:-unyx-commerce}
+  UNYX_STORAGE_API_URL: ${UNYX_STORAGE_API_URL:-}
+  UNYX_STORAGE_API_KEY: ${UNYX_STORAGE_API_KEY:-}
+  UNYX_STORAGE_TIMEOUT_MS: ${UNYX_STORAGE_TIMEOUT_MS:-15000}
+
 services:
   frontend:
     build:
@@ -69,40 +106,8 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      <<: *app-env
       PORT: 3000
-      NODE_ENV: production
-      APP_ENV: ${APP_ENV:-staging}
-      APP_VERSION: ${APP_VERSION:-0.1.0}
-      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-dev.commerce.unyxsolutions.com}
-      API_DOMAIN: ${API_DOMAIN:-api.dev.commerce.unyxsolutions.com}
-      STOREFRONT_DOMAIN: ${STOREFRONT_DOMAIN:-}
-      STOREFRONT_ALLOWED_ORIGINS: ${STOREFRONT_ALLOWED_ORIGINS:-}
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      JWT_SECRET: ${JWT_SECRET}
-      CORS_ORIGIN: ${CORS_ORIGIN}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-      LOGIN_RATE_LIMIT_MAX: ${LOGIN_RATE_LIMIT_MAX:-10}
-      TZ: ${TZ:-America/Guayaquil}
-      UPLOAD_DIR: /data/uploads
-      PRIVATE_UPLOAD_DIR: /data/private
-      PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-true}
-      PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY}
-      NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-true}
-      SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-}
-      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://dev.commerce.unyxsolutions.com}
-      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
-      BOOKING_HOLD_TTL_MINUTES: ${BOOKING_HOLD_TTL_MINUTES:-15}
-      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
-      STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
-      STORAGE_S3_REGION: ${STORAGE_S3_REGION:-us-east-1}
-      STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
-      STORAGE_S3_ACCESS_KEY: ${STORAGE_S3_ACCESS_KEY:-}
-      STORAGE_S3_SECRET_KEY: ${STORAGE_S3_SECRET_KEY:-}
-      STORAGE_S3_FORCE_PATH_STYLE: ${STORAGE_S3_FORCE_PATH_STYLE:-true}
-      STORAGE_S3_PREFIX: ${STORAGE_S3_PREFIX:-unyx-commerce}
-      UNYX_STORAGE_API_URL: ${UNYX_STORAGE_API_URL:-}
-      UNYX_STORAGE_API_KEY: ${UNYX_STORAGE_API_KEY:-}
-      UNYX_STORAGE_TIMEOUT_MS: ${UNYX_STORAGE_TIMEOUT_MS:-15000}
     volumes:
       - uploads_data:/data/uploads
       - private_uploads_data:/data/private
@@ -153,35 +158,11 @@ services:
     init: true
     security_opt:
       - no-new-privileges:true
-    command: ["sh", "-c", "pnpm --filter @unyx-commerce/backend worker"]
+    command: ["node", "apps/backend/dist/worker/notification.worker.js"]
     environment:
-      NODE_ENV: production
-      APP_ENV: ${APP_ENV:-staging}
-      TZ: ${TZ:-America/Guayaquil}
-      APP_VERSION: ${APP_VERSION:-0.1.0}
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      JWT_SECRET: ${JWT_SECRET}
-      UPLOAD_DIR: /data/uploads
-      PRIVATE_UPLOAD_DIR: /data/private
-      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
-      STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
-      STORAGE_S3_REGION: ${STORAGE_S3_REGION:-us-east-1}
-      STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
-      STORAGE_S3_ACCESS_KEY: ${STORAGE_S3_ACCESS_KEY:-}
-      STORAGE_S3_SECRET_KEY: ${STORAGE_S3_SECRET_KEY:-}
-      STORAGE_S3_FORCE_PATH_STYLE: ${STORAGE_S3_FORCE_PATH_STYLE:-true}
-      STORAGE_S3_PREFIX: ${STORAGE_S3_PREFIX:-unyx-commerce}
-      UNYX_STORAGE_API_URL: ${UNYX_STORAGE_API_URL:-}
-      UNYX_STORAGE_API_KEY: ${UNYX_STORAGE_API_KEY:-}
-      UNYX_STORAGE_TIMEOUT_MS: ${UNYX_STORAGE_TIMEOUT_MS:-15000}
-      PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-true}
-      PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY}
-      NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-true}
-      SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-}
-      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://dev.commerce.unyxsolutions.com}
+      <<: *app-env
       WORKER_POLL_MS: ${WORKER_POLL_MS:-2000}
       WORKER_HEALTH_MAX_AGE_SECONDS: ${WORKER_HEALTH_MAX_AGE_SECONDS:-45}
-      BOOKING_HOLD_TTL_MINUTES: ${BOOKING_HOLD_TTL_MINUTES:-15}
     volumes:
       - uploads_data:/data/uploads
       - private_uploads_data:/data/private

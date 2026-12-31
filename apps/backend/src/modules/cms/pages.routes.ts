@@ -1,11 +1,12 @@
 ﻿import { Router } from "express";
 import { requireAuth } from "../../middleware/auth.js";
 import { requireCmsPermission } from "./authorization.js";
+import { requireSiteModule } from "../provisioning/siteModules.js";
 import * as controller from "./pages.controller.js";
 
 export const pagesRouter = Router();
 
-pagesRouter.use(requireAuth);
+pagesRouter.use(requireAuth, requireSiteModule("CMS"));
 
 const canRead = requireCmsPermission("cms:read");
 const canWrite = requireCmsPermission("cms:write");

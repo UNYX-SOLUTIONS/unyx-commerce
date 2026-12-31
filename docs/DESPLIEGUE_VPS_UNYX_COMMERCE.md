@@ -1,8 +1,8 @@
 # Despliegue VPS — UNYX Commerce (desarrollo/staging primero)
 
 **Fecha:** 2026-12-31  
-**Referencias:** documento maestro v0.14, Fases 9A/9A.1, `unyx-storage` (S08) y convenciones Barbosa/UNYX Storage.  
-**Estado:** **PREPARADO — NO DESPLEGADO.** No se modificó el VPS, Traefik, DNS, contenedores, redes, volúmenes ni producción. **Se requiere autorización explícita antes de ejecutar cualquier comando de despliegue.**
+**Referencias:** documento maestro v0.16, Fases 9A/9A.1/9A.2, `unyx-storage` (S08) y convenciones Barbosa/UNYX Storage.  
+**Estado:** **Correcciones 9A.2 implementadas en repositorio; validación Docker/VPS real pendiente.** Se realizó un intento real en `/docker/unyx-commerce` con incidentes (worker `CORS_ORIGIN`, plantillas Bash, Corepack, bootstrap/login 401) corregidos en repositorio. No se declaró validación Docker real; no tocar DNS/Traefik/producción sin autorización. **Se requiere conciliar el `docker-compose.yml` local del VPS y autorización explícita antes de actualizar.** Ver `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`.
 
 ## 1. Resumen de auditoría previa
 

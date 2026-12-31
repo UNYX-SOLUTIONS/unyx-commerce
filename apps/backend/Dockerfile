@@ -2,6 +2,8 @@ FROM node:22-alpine
 
 WORKDIR /workspace
 
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+
 RUN corepack enable
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* ./
@@ -32,5 +34,6 @@ EXPOSE 3000
 
 # Las migraciones y el seed NO se ejecutan aquí.
 # Se aplican de manera controlada durante el despliegue.
+# El runtime usa Node directamente (no invoca pnpm/Corepack ni descargas en línea).
 
-CMD ["sh", "-c", "pnpm --filter @unyx-commerce/backend start"]
+CMD ["node", "apps/backend/dist/server.js"]

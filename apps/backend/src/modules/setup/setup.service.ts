@@ -4,6 +4,8 @@ import { computeTax } from "../commerce/commerce.checkout.js";
 import { DEFAULT_TEMPLATES } from "../notifications/notifications.templates.js";
 import type { SiteScope } from "../cms/scope.js";
 import { computeServiceCompleteness, serviceInclude } from "../bookings/bookings.availability.js";
+import { getSiteModules, MODULE_LABELS } from "../provisioning/siteModules.js";
+import type { PlatformModuleKey } from "@unyx-commerce/shared-types";
 
 export type ChecklistStatus = "COMPLETED" | "PENDING" | "ATTENTION" | "NOT_APPLICABLE";
 
@@ -295,6 +297,36 @@ export async function getSetupChecklist(scope: SiteScope) {
     items.push(item("policies", "Políticas y condiciones", "Sitio web", "Políticas legales publicadas y políticas de reservas configuradas.", "PENDING", "No hay políticas legales publicadas.", "/sitio-web/paginas"));
   }
 
+  const moduleState = await getSiteModules(siteId, tenantId);
+  const moduleRequired: Record<string, PlatformModuleKey[]> = {
+    visual_identity: ["CMS"],
+    domain: ["CMS"],
+    pages: ["CMS"],
+    menus: ["CMS"],
+    contact: ["CMS"],
+    policies: ["CMS"],
+    products: ["CATALOG"],
+    categories: ["CATALOG"],
+    taxes: ["CATALOG"],
+    digital_files: ["DIGITAL_PRODUCTS"],
+    payments: ["PAYMENTS"],
+    email: ["NOTIFICATIONS"],
+    templates: ["NOTIFICATIONS"],
+    services: ["SERVICES", "BOOKINGS"],
+    resources: ["BOOKINGS"],
+    availability: ["BOOKINGS"],
+  };
+  for (const current of items) {
+    const required = moduleRequired[current.key];
+    if (!required) continue;
+    const anyEnabled = required.some((key) => moduleState.state.modules[key]);
+    if (!anyEnabled) {
+      const labels = required.map((key) => MODULE_LABELS[key]).join(" / ");
+      current.status = "NOT_APPLICABLE";
+      current.detail = `Módulo deshabilitado para este sitio (${labels}).`;
+    }
+  }
+
   const summary = {
     completed: items.filter((i) => i.status === "COMPLETED").length,
     pending: items.filter((i) => i.status === "PENDING").length,
@@ -309,6 +341,8 @@ export async function getSetupChecklist(scope: SiteScope) {
     tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug },
     site: { id: site.id, name: site.name, slug: site.slug, domain: site.domain, status: site.status, timezone: site.timezone },
     businessModels: [...new Set(businessModels)],
+    modules: moduleState.state,
+    moduleConfigSource: moduleState.source,
     summary: { ...summary, overallStatus, completionPct },
     items,
     generatedAt: new Date().toISOString(),

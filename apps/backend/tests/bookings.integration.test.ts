@@ -596,7 +596,7 @@ describe("Fase 8.1 - exclusión unificada entre Booking y BookingHold", () => {
     const rejected = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
-    expect(String(rejected[0]!.reason?.code ?? rejected[0]!.reason?.message)).toMatch(/SLOT_UNAVAILABLE/);
+    expect(String(rejected[0]!.reason?.code ?? rejected[0]!.reason?.message)).toMatch(/SLOT_UNAVAILABLE|RESCHEDULE_CONFLICT/);
     const targetRange = { start: new Date(target), end: new Date(new Date(target).getTime() + 60 * 60_000) };
     const occupancies = await prisma.bookingOccupancy.findMany({ where: { resourceId: fixture.resourceId } });
     const atTarget = occupancies.filter((row) => row.occupancyStartAt.getTime() < targetRange.end.getTime() && row.occupancyEndAt.getTime() > targetRange.start.getTime());

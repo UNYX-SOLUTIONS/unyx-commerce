@@ -25,13 +25,14 @@
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import type { UserRole } from "@unyx-commerce/shared-types";
+import type { PlatformModuleKey, UserRole } from "@unyx-commerce/shared-types";
 
 export interface NavigationItem {
   label: string;
   to: string;
   icon: LucideIcon;
   roles?: UserRole[];
+  module?: PlatformModuleKey;
 }
 
 export interface NavigationGroup {
@@ -52,36 +53,36 @@ export const navigationGroups: NavigationGroup[] = [
   {
     label: "Sitio web",
     items: [
-      { label: "Páginas", to: "/sitio-web/paginas", icon: FileText },
-      { label: "Multimedia", to: "/sitio-web/multimedia", icon: ImageIcon },
-      { label: "Menús", to: "/sitio-web/menus", icon: MenuIcon },
-      { label: "Identidad visual", to: "/sitio-web/identidad-visual", icon: Palette },
-      { label: "Globales", to: "/sitio-web/globales", icon: Globe },
+      { label: "Páginas", to: "/sitio-web/paginas", icon: FileText, module: "CMS" },
+      { label: "Multimedia", to: "/sitio-web/multimedia", icon: ImageIcon, module: "CMS" },
+      { label: "Menús", to: "/sitio-web/menus", icon: MenuIcon, module: "CMS" },
+      { label: "Identidad visual", to: "/sitio-web/identidad-visual", icon: Palette, module: "CMS" },
+      { label: "Globales", to: "/sitio-web/globales", icon: Globe, module: "CMS" },
     ],
   },
   {
     label: "Comercio",
     items: [
-      { label: "Productos", to: "/comercio/productos", icon: Package },
-      { label: "Categorías", to: "/comercio/categorias", icon: Tags },
-      { label: "Pedidos", to: "/comercio/pedidos", icon: ShoppingCart },
-      { label: "Clientes", to: "/comercio/clientes", icon: Users },
-      { label: "Cupones", to: "/comercio/cupones", icon: Ticket },
-      { label: "Pagos", to: "/comercio/pagos", icon: CreditCard },
+      { label: "Productos", to: "/comercio/productos", icon: Package, module: "CATALOG" },
+      { label: "Categorías", to: "/comercio/categorias", icon: Tags, module: "CATALOG" },
+      { label: "Pedidos", to: "/comercio/pedidos", icon: ShoppingCart, module: "CATALOG" },
+      { label: "Clientes", to: "/comercio/clientes", icon: Users, module: "BUYER_MANAGEMENT" },
+      { label: "Cupones", to: "/comercio/cupones", icon: Ticket, module: "CATALOG" },
+      { label: "Pagos", to: "/comercio/pagos", icon: CreditCard, module: "PAYMENTS" },
     ],
   },
   {
     label: "Reservas",
     items: [
-      { label: "Calendario", to: "/reservas/calendario", icon: CalendarDays },
-      { label: "Servicios", to: "/reservas/servicios", icon: Wrench },
-      { label: "Disponibilidad", to: "/reservas/disponibilidad", icon: CalendarClock },
+      { label: "Calendario", to: "/reservas/calendario", icon: CalendarDays, module: "BOOKINGS" },
+      { label: "Servicios", to: "/reservas/servicios", icon: Wrench, module: "BOOKINGS" },
+      { label: "Disponibilidad", to: "/reservas/disponibilidad", icon: CalendarClock, module: "BOOKINGS" },
     ],
   },
   {
     label: "Gestión",
     items: [
-      { label: "Notificaciones", to: "/gestion/notificaciones", icon: Bell },
+      { label: "Notificaciones", to: "/gestion/notificaciones", icon: Bell, module: "NOTIFICATIONS" },
       { label: "Reportes", to: "/gestion/reportes", icon: BarChart3 },
       { label: "Integraciones", to: "/gestion/integraciones", icon: Plug },
       { label: "Configuración", to: "/configuracion", icon: Settings },
@@ -95,11 +96,15 @@ export const navigationGroups: NavigationGroup[] = [
   },
 ];
 
-export function getNavigationGroups(role: UserRole): NavigationGroup[] {
+export function getNavigationGroups(role: UserRole, modules?: Partial<Record<PlatformModuleKey, boolean>>): NavigationGroup[] {
   return navigationGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => !item.roles || item.roles.includes(role)),
+      items: group.items.filter((item) => {
+        if (item.roles && !item.roles.includes(role)) return false;
+        if (item.module && modules && modules[item.module] === false) return false;
+        return true;
+      }),
     }))
     .filter((group) => group.items.length > 0);
 }

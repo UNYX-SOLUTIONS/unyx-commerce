@@ -3,6 +3,8 @@
 **Fecha:** 2026-12-31  
 **Estado:** **NO EJECUTADA / NO APROBADA.** La máquina de desarrollo no dispone de Docker ni de acceso SSH autorizado al VPS. Este documento lista exactamente qué falta ejecutar y con qué comandos; no reemplaza la validación real con pruebas locales.
 
+> **Actualización Fase 9A.2 (2026-12-31):** los incidentes del primer intento real en `/docker/unyx-commerce` fueron corregidos en repositorio (ancla `x-app-env` con `CORS_ORIGIN`, `_env.sh`/`validate-env.sh`, Node directo sin pnpm/Corepack, bootstrap/reset con TTY/confirmación/verificación bcrypt y `sessionVersion`). La validación Docker/VPS real sigue **bloqueada/no aprobada**; secuencia manual de actualización y rollback en `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`.
+
 ## 1. Bloqueos actuales
 
 | Bloqueo | Evidencia | Acción requerida |

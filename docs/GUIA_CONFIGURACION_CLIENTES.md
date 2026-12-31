@@ -1,5 +1,7 @@
 # Guía del asistente de configuración de clientes
 
+> **Actualización Fase 9B (2026-12-31):** el asistente ahora distingue **A) Incorporación de un nuevo cliente y sitio** (se realiza en Clientes → Nuevo cliente / Gestionar → Nuevo sitio) de **B) Configuración funcional de un sitio existente** (este checklist de 17 controles). Sin clientes muestra estado vacío **Crear primer cliente**; cliente sin sitios muestra **Crear primer sitio**; al crear el sitio se selecciona automáticamente y se abre este asistente. El mensaje genérico que mencionaba solo CMS fue corregido. La respuesta incluye `modules` y `moduleConfigSource`; los controles de módulos deshabilitados se marcan `NOT_APPLICABLE` con detalle del módulo requerido. Ver `docs/GESTION_CLIENTES_MULTITENANT.md` y `docs/APROVISIONAMIENTO_NUEVOS_CLIENTES.md`.
+
 ## 1. Propósito
 
 Checklist reutilizable para cualquier cliente o sitio de UNYX Commerce. No usa indicadores manuales ni datos simulados: cada estado se calcula en el servidor a partir de la configuración real de la base de datos.
@@ -19,9 +21,13 @@ Checklist reutilizable para cualquier cliente o sitio de UNYX Commerce. No usa i
 
 Cada elemento incluye `detail` con evidencia legible y `route` al módulo correspondiente. El resumen muestra completados, pendientes, requieren atención, no aplican, porcentaje y estado general.
 
-## 3. Adaptación por modelo de negocio
+## 3. Adaptación por modelo de negocio y módulos
 
-El asistente detecta el modelo a partir de productos y configuración de reservas:
+Los módulos se configuran por sitio desde Clientes → Gestionar (perfiles `INFORMATIONAL`, `DIGITAL_STORE`, `PHYSICAL_STORE`, `SERVICES`, `BOOKINGS`, `MIXED`, `CUSTOM`). El backend bloquea con `403 MODULE_DISABLED` las operaciones de módulos apagados, tanto administrativas como Storefront; la navegación y las rutas del frontend también se filtran/bloquean.
+
+Mapeo de no aplicables cuando el módulo está deshabilitado: CMS → identidad visual, dominio, páginas, menús, contacto, políticas; CATALOG → productos, categorías, impuestos; DIGITAL_PRODUCTS → archivos digitales; PAYMENTS → métodos de pago; NOTIFICATIONS → correo y plantillas; SERVICES/BOOKINGS → servicios, profesionales y disponibilidad. Los sitios existentes sin configuración explícita conservan compatibilidad total (`moduleConfigSource: "legacy"`).
+
+Además, el asistente detecta el modelo a partir de productos y configuración de reservas:
 
 - `DIGITAL_STORE`: existen productos digitales.
 - `PHYSICAL_STORE`: existen productos físicos.

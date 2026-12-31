@@ -4,6 +4,7 @@ import { env } from "../../config/env.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { requireCmsPermission } from "../cms/authorization.js";
+import { requireSiteModule, requireStorefrontModule } from "../provisioning/siteModules.js";
 import * as controller from "./commerce.controller.js";
 import * as sales from "./commerce.sales.controller.js";
 
@@ -27,7 +28,7 @@ const upload = multer({
 });
 
 export const commerceAdminRouter = Router();
-commerceAdminRouter.use(requireAuth);
+commerceAdminRouter.use(requireAuth, requireSiteModule("CATALOG"));
 const read = requireCmsPermission("cms:read");
 const write = requireCmsPermission("cms:write");
 const publish = requireCmsPermission("cms:publish");
@@ -51,10 +52,11 @@ commerceAdminRouter.delete("/categories/:id", write, controller.deleteCategory);
 commerceAdminRouter.get("/orders", read, sales.adminListOrders);
 commerceAdminRouter.get("/orders/:id", read, sales.adminGetOrder);
 commerceAdminRouter.post("/orders/:id/cancel", publish, sales.adminCancelOrder);
-commerceAdminRouter.get("/customers", read, sales.adminListCustomers);
-commerceAdminRouter.get("/customers/:id", read, sales.adminGetCustomer);
+commerceAdminRouter.get("/customers", requireSiteModule("BUYER_MANAGEMENT"), read, sales.adminListCustomers);
+commerceAdminRouter.get("/customers/:id", requireSiteModule("BUYER_MANAGEMENT"), read, sales.adminGetCustomer);
 
 export const commerceStorefrontRouter = Router();
+commerceStorefrontRouter.use(["/:siteKey/catalog", "/:siteKey/cart", "/:siteKey/checkout", "/:siteKey/orders"], requireStorefrontModule("CATALOG"));
 commerceStorefrontRouter.get("/:siteKey/catalog", controller.storefrontCatalog);
 commerceStorefrontRouter.get("/:siteKey/catalog/products/:slug", controller.storefrontProduct);
 commerceStorefrontRouter.get("/:siteKey/catalog/categories", controller.storefrontCategories);
@@ -68,6 +70,6 @@ commerceStorefrontRouter.delete("/:siteKey/cart/items/:itemId", sales.removeItem
 commerceStorefrontRouter.delete("/:siteKey/cart", sales.clearCart);
 commerceStorefrontRouter.post("/:siteKey/cart/validate", sales.validateCart);
 commerceStorefrontRouter.post("/:siteKey/cart/merge", sales.mergeCart);
-commerceStorefrontRouter.post("/:siteKey/checkout", sales.checkout);
+commerceStorefrontRouter.post("/:siteKey/checkout", requireStorefrontModule("PAYMENTS"), sales.checkout);
 commerceStorefrontRouter.get("/:siteKey/orders", sales.listMyOrders);
 commerceStorefrontRouter.get("/:siteKey/orders/:orderNumber", sales.getPublicOrder);

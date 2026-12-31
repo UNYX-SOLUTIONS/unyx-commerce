@@ -2,25 +2,115 @@ export type UserRole = "SUPER_ADMIN" | "CLIENT_ADMIN";
 
 export type TenantStatus = "ACTIVE" | "PENDING" | "SUSPENDED";
 
-export type SiteStatus = "ACTIVE" | "PENDING";
+export type SiteStatus = "ACTIVE" | "PENDING" | "SUSPENDED";
+export type SiteEnvironment = "DEVELOPMENT" | "STAGING" | "PRODUCTION";
+export type ModuleProfile = "INFORMATIONAL" | "DIGITAL_STORE" | "PHYSICAL_STORE" | "SERVICES" | "BOOKINGS" | "MIXED" | "CUSTOM";
+export type PlatformModuleKey =
+  | "CMS"
+  | "CATALOG"
+  | "DIGITAL_PRODUCTS"
+  | "PHYSICAL_PRODUCTS"
+  | "SERVICES"
+  | "BOOKINGS"
+  | "PAYMENTS"
+  | "NOTIFICATIONS"
+  | "BUYER_MANAGEMENT"
+  | "DIGITAL_DELIVERY";
+
+export interface SiteModuleState {
+  profile: ModuleProfile;
+  modules: Record<PlatformModuleKey, boolean>;
+}
 
 export interface TenantSite {
   id: string;
   name: string;
+  slug: string | null;
   domain: string | null;
+  allowedOrigins?: string[];
+  locale?: string;
+  timezone?: string;
+  currency?: string;
+  environment?: SiteEnvironment;
   status: SiteStatus;
+  modules?: SiteModuleState;
+  moduleConfigSource?: "site" | "legacy";
 }
 
 export interface TenantSummary {
   id: string;
   name: string;
+  legalName: string | null;
+  taxId: string | null;
   slug: string;
   contactEmail: string | null;
+  contactPhone: string | null;
+  country: string;
+  currency: string;
+  timezone: string;
   status: TenantStatus;
   sites: TenantSite[];
   usersCount: number;
+  adminsCount?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  action: string;
+  tenantId: string | null;
+  siteId: string | null;
+  actorUserId: string | null;
+  targetUserId: string | null;
+  metadata: unknown;
+  createdAt: string;
+}
+
+export interface TenantAdminDto {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  active: boolean;
+  tenantId: string | null;
+  lastAccessTokenAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAccessLinkDto {
+  admin: TenantAdminDto;
+  activationUrl: string;
+  expiresAt: string;
+  delivery: "MANUAL_LINK";
+  emailSent: false;
+  notice: string;
+}
+
+export interface StorefrontCredentialDto {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  status: "ACTIVE" | "REVOKED";
+  allowedOrigins: string[];
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface StorefrontCredentialIssuedDto {
+  credential: StorefrontCredentialDto;
+  publicKey: string;
+  secretOnce: string;
+  notice: string;
+}
+
+export interface PlatformModuleProfileDto {
+  id: ModuleProfile;
+  label: string;
+  description: string;
+  modules: Record<PlatformModuleKey, boolean>;
 }
 
 export interface AuthUser {

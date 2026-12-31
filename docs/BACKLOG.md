@@ -1,9 +1,42 @@
 ﻿# Backlog de UNYX Commerce
 
-Actualizado: 2026-12-20 (cierre de Fase 3 — validación real e integración Hero
-Pao). Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.1.md`.
+Actualizado: 2026-12-31 (Fase 9B — gestión de clientes y aprovisionamiento multitenant).
+Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.17.md`.
 
-## Completado
+## Fase 9B — completado en repositorio/local (2026-12-31)
+
+- [x] Migración `20261231233000_phase9b_multitenant_provisioning` (datos de cliente, sitio, `SiteModuleConfig`, `AdminAccessToken`, `StorefrontCredential`, auditoría ampliada, dominio único y estado `SUSPENDED`).
+- [x] CRUD de clientes desde panel con alta/edición, búsqueda/filtro, fecha de creación, sitios/administradores, dashboard, suspensión/activación con confirmación y auditoría; sin eliminación física.
+- [x] Gestión de sitios por cliente: nombre/slug/dominio único, orígenes, locale/moneda/zona, entorno, estado y perfiles modulares (6 perfiles) con validación de dependencias.
+- [x] Aplicación real de módulos en backend (middleware admin/Storefront, tipo de producto, entrega digital, catálogo) y frontend (navegación, `ModuleRoute`, estados bloqueados).
+- [x] Invitación/activación/desactivación/reset de administradores con enlace manual de un solo uso, política de contraseña, `sessionVersion`, auditoría y sin contraseñas predeterminadas ni correos simulados.
+- [x] Credenciales Storefront por sitio con identificador público, clave privada mostrada una vez y hasheada, header `x-storefront-key`, orígenes permitidos, rotación y revocación; aislamiento entre tenants.
+- [x] Integración de almacenamiento desde gestión del sitio (enlace a configuración existente por sitio) y auditoría `STORAGE_CONFIG_UPDATED`.
+- [x] Asistente: distingue incorporación A (cliente/sitio) de configuración funcional B; estados vacíos Crear primer cliente / Crear primer sitio; mensaje genérico CMS corregido; 17 controles adaptados a módulos; selector superior actualizado.
+- [x] Validación: backend 125/125, frontend 24/24, Pao 12/12, type-check/lint/build/prisma validate; flujo limpio 16 pasos en base temporal sin seed con compra digital Sandbox y reservas Sandbox 19/19; evidencias en `docs/evidence/phase9b/`.
+- [ ] Ejecutar E2E Playwright (spec/config creados; `@playwright/test`/Chromium no disponibles en esta máquina; no aprobado).
+- [ ] Aplicar actualización manual en `/docker/unyx-commerce` con respaldo, conciliación del compose local, rebuild y migración 9B (no ejecutado; comandos en `docs/APROVISIONAMIENTO_NUEVOS_CLIENTES.md`).
+- [ ] Probar UNYX Storage/Datafast/SMTP reales con credenciales/proyecto de pruebas; no se crearon proyectos ni se escribió en productivos.
+- [ ] Revisión visual responsive/modo oscuro con navegador cuando Playwright esté disponible.
+
+## Fase 9A.2 — completado en repositorio/local (2026-12-31)
+
+- [x] Worker recibe `CORS_ORIGIN` y variables comunes vía ancla `x-app-env`; test audita todas las claves de `env.ts`.
+- [x] Lectura segura de `.env` sin `source`/`eval` (`_env.sh`) y validador `validate-env.sh` sin imprimir secretos.
+- [x] Runtime sin pnpm/Corepack interactivo: backend/worker/migraciones/CLIs/healthchecks con Node directo; `seed.sh` manual bloqueado en producción.
+- [x] Bootstrap SUPER_ADMIN y reset administrativo con TTY, entrada oculta con confirmación, política 12–72 bytes, verificación bcrypt, auditoría e idempotencia; `--check`.
+- [x] `users.sessionVersion` + `sv` en JWT; reset invalida sesiones previas; `admin_audit_logs`.
+- [x] Instalador reanudable sin seed; actualización Git con respaldo, `CONFIRM_UPDATE=APPLY`, tag para rollback, migración controlada y healthchecks; documentación y secuencia manual VPS.
+- [x] Pruebas local: backend 120/120, frontend 24/24, Pao 12/12, type-check, lint, build y `prisma validate` aprobados.
+
+## Pendiente / bloqueado
+
+- [ ] Validación Docker/VPS real (sin Docker local ni acceso autorizado al VPS): `compose config`, build, up, migraciones, healthchecks, persistencia, restauración, Traefik/staging.
+- [ ] Actualizar `/docker/unyx-commerce` conciliando el `docker-compose.yml` editado manualmente; verificar worker sin crash-loop y login SUPER_ADMIN.
+- [ ] E2E A–F en staging con dominios reales y evidencias; UNYX Storage/R2 y Datafast reales; SMTP real.
+- [ ] Producción: no habilitar sin autorización y validación completa.
+
+## Completado histórico
 
 - UC-01/UC-02: base técnica, monorepo, Docker validado en ejecución real,
   PostgreSQL/Prisma, migraciones, seed, persistencia tras reinicio y primera

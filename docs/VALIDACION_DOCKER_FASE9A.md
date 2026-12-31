@@ -1,7 +1,7 @@
 # Validación Docker — Fase 9A
 
-**Fecha de intento:** 2026-12-30  
-**Estado:** **BLOQUEADA — Docker no está disponible en esta máquina.** No se declara aprobada la validación Docker hasta ejecutarla en un host compatible.
+**Fecha de intento:** 2026-12-30 (actualizado 2026-12-31, Fase 9A.2)  
+**Estado:** **BLOQUEADA — Docker no está disponible en esta máquina.** No se declara aprobada la validación Docker hasta ejecutarla en un host compatible. Correcciones 9A.2 y secuencia manual de actualización VPS en `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`; evidencia local en `docs/evidence/phase9a/validacion_fase9a2_20261231.md`.
 
 ## 1. Evidencia del bloqueo
 

@@ -1,5 +1,7 @@
 # Monitoreo y Observabilidad — UNYX Commerce (Fase 9A)
 
+> **Nota Fase 9A.2 (2026-12-31):** el healthcheck del worker (`apps/backend/dist/worker/healthcheck.js`) lee `WORKER_HEALTH_MAX_AGE_SECONDS` y la tabla `worker_heartbeats`; el worker comparte `CORS_ORIGIN` y variables comunes por `x-app-env`. El panel `/sistema/diagnostico` permanece exclusivo `SUPER_ADMIN`. Detalle de incidentes/correcciones en `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`.
+
 ## 1. Logs estructurados e identificadores de solicitud
 
 - Logger Pino (`apps/backend/src/utils/logger.ts`) con `service`, `environment`, nivel configurable (`LOG_LEVEL`).

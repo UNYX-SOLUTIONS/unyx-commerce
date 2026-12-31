@@ -13,6 +13,7 @@ services:
     labels:
       - "traefik.enable=false"
     environment:
+      NODE_ENV: development
       APP_ENV: development
       ADMIN_DOMAIN: localhost
       API_DOMAIN: localhost
@@ -26,6 +27,7 @@ services:
 
   worker:
     environment:
+      NODE_ENV: development
       APP_ENV: development
       PAYMENTS_SANDBOX_ENABLED: "true"
       NOTIFICATIONS_SANDBOX_ENABLED: "true"

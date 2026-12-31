@@ -31,11 +31,13 @@ export async function get(req: Request, res: Response) {
 }
 
 export async function create(req: Request, res: Response) {
-  const input = tenantCreateSchema.parse(req.body);
-  res.status(201).json(await tenantsService.createTenant(input));
+  const parsed = tenantCreateSchema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, "VALIDATION_ERROR", parsed.error.issues.map((issue) => issue.message).join("; "));
+  res.status(201).json(await tenantsService.createTenant(parsed.data, getActor(req).id));
 }
 
 export async function update(req: Request, res: Response) {
-  const input = tenantUpdateSchema.parse(req.body);
-  res.json(await tenantsService.updateTenant(getActor(req), getParam(req, "id"), input));
+  const parsed = tenantUpdateSchema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, "VALIDATION_ERROR", parsed.error.issues.map((issue) => issue.message).join("; "));
+  res.json(await tenantsService.updateTenant(getActor(req), getParam(req, "id"), parsed.data, getActor(req).id));
 }

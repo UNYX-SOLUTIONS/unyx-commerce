@@ -21,6 +21,7 @@ enum TenantStatus {
 enum SiteStatus {
   ACTIVE
   PENDING
+  SUSPENDED
 }
 
 enum PageStatus {
@@ -47,11 +48,19 @@ enum MenuLinkType {
 model Tenant {
   id            String         @id @default(cuid())
   name          String
+  legalName     String?
+  taxId         String?
   slug          String         @unique
   contactEmail  String?
+  contactPhone  String?
+  country       String         @default("EC")
+  currency      String         @default("USD")
+  timezone      String         @default("America/Guayaquil")
   status        TenantStatus   @default(PENDING)
   sites         Site[]
   users         User[]
+  siteModules   SiteModuleConfig[]
+  storefrontCredentials StorefrontCredential[]
   pages         Page[]
   pageRevisions PageRevision[]
   themes        Theme[]
@@ -86,12 +95,17 @@ model Site {
   id          String       @id @default(cuid())
   name        String
   slug        String?      @unique
-  domain      String?
+  domain      String?      @unique
+  allowedOrigins String[]  @default([])
   locale      String       @default("es-EC")
   timezone    String       @default("America/Guayaquil")
+  currency    String       @default("USD")
+  environment String       @default("STAGING")
   status      SiteStatus   @default(PENDING)
   tenantId    String
   tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  moduleConfig SiteModuleConfig?
+  storefrontCredentials StorefrontCredential[]
   pages         Page[]
   pageRevisions PageRevision[]
   themes        Theme[]
@@ -129,15 +143,101 @@ model User {
   name          String
   role          UserRole       @default(CLIENT_ADMIN)
   active        Boolean        @default(true)
+  sessionVersion Int           @default(0)
   tenantId      String?
   tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: SetNull)
   pageRevisions PageRevision[] @relation("RevisionAuthor")
   themeRevisions ThemeRevision[] @relation("ThemeRevisionAuthor")
   globalRevisions GlobalContentRevision[] @relation("GlobalRevisionAuthor")
+  accessTokens  AdminAccessToken[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
   @@index([tenantId])
+}
+
+/// Auditoría de acciones administrativas críticas. Nunca almacena secretos ni hashes.
+model AdminAuditLog {
+  id           String   @id @default(cuid())
+  action       String
+  tenantId     String?
+  siteId       String?
+  actorUserId  String?
+  targetUserId String?
+  actor        String   @default("cli")
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([targetUserId, createdAt])
+  @@index([tenantId, createdAt])
+  @@index([siteId, createdAt])
+  @@index([action, createdAt])
+}
+
+/// Tokens de un solo uso para activación de administradores invitados o restablecimiento seguro.
+/// Solo se persiste el hash SHA-256 del token; nunca el valor en claro.
+model AdminAccessToken {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose      String
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, purpose, createdAt])
+  @@index([expiresAt])
+}
+
+/// Configuración modular por sitio. Si no existe fila se conserva compatibilidad
+/// con sitios existentes (todos los módulos habilitados); los sitios nuevos se crean con perfil y configuración explícita.
+model SiteModuleConfig {
+  id                        String   @id @default(cuid())
+  tenantId                  String
+  tenant                    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId                    String   @unique
+  site                      Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  profile                   String   @default("INFORMATIONAL")
+  cmsEnabled                Boolean  @default(true)
+  catalogEnabled            Boolean  @default(false)
+  digitalProductsEnabled    Boolean  @default(false)
+  physicalProductsEnabled   Boolean  @default(false)
+  servicesEnabled           Boolean  @default(false)
+  bookingsEnabled           Boolean  @default(false)
+  paymentsEnabled           Boolean  @default(false)
+  notificationsEnabled      Boolean  @default(false)
+  buyerManagementEnabled    Boolean  @default(false)
+  digitalDeliveryEnabled    Boolean  @default(false)
+  updatedById               String?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  @@index([tenantId, siteId])
+}
+
+/// Credenciales de integración Storefront por sitio. La clave pública se identifica
+/// por keyPrefix; la clave privada solo se muestra una vez y se almacena como hash SHA-256.
+model StorefrontCredential {
+  id            String    @id @default(cuid())
+  tenantId      String
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId        String
+  site          Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  name          String
+  keyPrefix     String
+  keyHash       String    @unique
+  status        String    @default("ACTIVE")
+  allowedOrigins String[] @default([])
+  lastUsedAt    DateTime?
+  revokedAt     DateTime?
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([tenantId, siteId, status])
+  @@index([keyPrefix])
 }
 
 model Page {

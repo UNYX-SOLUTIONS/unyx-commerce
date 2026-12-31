@@ -5,6 +5,7 @@ import { getActor } from "../cms/cms.utils.js";
 import { resolveSiteScope } from "../cms/scope.js";
 import { dryRunStorageMigration, rollbackStorageMigration, runStorageMigration } from "../../storage/storage.migration.js";
 import { getStorageOverview, saveStorageConfiguration, testStorageConnection } from "../../storage/storage.service.js";
+import { recordAdminAudit } from "../provisioning/audit.js";
 
 const credentialsSchema = z.object({
   apiKey: z.string().trim().max(500).optional(),
@@ -53,7 +54,16 @@ export async function saveConfig(req: Request, res: Response) {
   const scope = await adminScope(req);
   const parsed = configSchema.safeParse(req.body);
   if (!parsed.success) throw new AppError(400, "VALIDATION_ERROR", `Configuración de almacenamiento inválida: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
-  res.json(await saveStorageConfiguration(scope, getActor(req).id, parsed.data));
+  const saved = await saveStorageConfiguration(scope, getActor(req).id, parsed.data);
+  await recordAdminAudit({
+    action: "STORAGE_CONFIG_UPDATED",
+    actor: "admin",
+    actorUserId: getActor(req).id,
+    tenantId: scope.tenantId,
+    siteId: scope.siteId,
+    metadata: { provider: parsed.data.provider, privateProvider: parsed.data.privateProvider ?? null, projectId: parsed.data.projectId ?? null, hasNewCredentials: Boolean(parsed.data.credentials && Object.keys(parsed.data.credentials).length > 0) },
+  }).catch(() => undefined);
+  res.json(saved);
 }
 
 export async function migrationPlan(req: Request, res: Response) {

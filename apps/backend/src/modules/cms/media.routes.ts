@@ -4,6 +4,7 @@ import { env } from "../../config/env.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { requireCmsPermission } from "./authorization.js";
+import { requireSiteModule } from "../provisioning/siteModules.js";
 import { isAllowedUploadMime } from "./media.service.js";
 import * as controller from "./media.controller.js";
 
@@ -27,7 +28,7 @@ const upload = multer({
 
 export const mediaRouter = Router();
 
-mediaRouter.use(requireAuth);
+mediaRouter.use(requireAuth, requireSiteModule("CMS"));
 
 const canRead = requireCmsPermission("cms:read");
 const canWrite = requireCmsPermission("cms:write");

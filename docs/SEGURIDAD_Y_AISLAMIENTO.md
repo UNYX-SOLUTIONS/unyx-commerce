@@ -6,6 +6,8 @@
 - `requireAuth` exige usuario existente/activo, rol válido y rechaza tokens con audiencia distinta de `admin` (en particular tokens de comprador `aud=customer`).
 - El scope de sitio/tenant se resuelve con `resolveSiteScope`: un `CLIENT_ADMIN` no puede indicar otro tenant/sitio aunque conozca IDs. API administrativa devuelve `403 FORBIDDEN_TENANT`/`404` según corresponda.
 - Login administrativo tiene rate limiting (`LOGIN_RATE_LIMIT_MAX`, valor productivo por defecto 10).
+- Fase 9A.2: los JWT administrativos incluyen `sv` (`sessionVersion`); `requireAuth` rechaza 401 si no coincide con `users.sessionVersion`. El reseteo de contraseña incrementa la versión (invalida tokens previos) y registra `AdminAuditLog` (`ADMIN_PASSWORD_RESET`); el bootstrap audita `ADMIN_BOOTSTRAPPED`/`ADMIN_BOOTSTRAP_VERIFICATION_FAILED` sin guardar contraseña ni hash.
+- Bootstrap/reset administrativo exigen TTY interactiva, no aceptan contraseñas por variables/argumentos, aplican política 12–72 bytes (mayúscula/minúscula/número, sin caracteres de control), confirmación oculta y verificación bcrypt antes/después de persistir; en Docker usar `docker compose run --rm --no-deps -it ...`.
 
 ## 2. Autenticación de compradores
 

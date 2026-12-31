@@ -7,6 +7,7 @@ import { AppError } from "../../middleware/errorHandler.js";
 import { env } from "../../config/env.js";
 import { isDevTestBlocked } from "../../config/environment.js";
 import { deleteObject, getObject, putObject } from "../../storage/storage.service.js";
+import { assertSiteModuleEnabled, getSiteModules } from "../provisioning/siteModules.js";
 import type { SiteScope } from "../cms/scope.js";
 import { evaluateProductOffer } from "./commerce.pricing.js";
 
@@ -113,8 +114,24 @@ function normalizeInput(input: z.infer<typeof import("./commerce.schemas.js").pr
   return { ...input, primaryImageId: input.primaryImageId ?? null, sku: input.sku?.trim() || null, priceCents: input.priceCents ?? null, compareAtPriceCents: input.compareAtPriceCents ?? null, taxConfig: (input.taxConfig ?? null) as Prisma.InputJsonValue | null, attributes: { ...input.attributes, ...(input.physical ? { physical: input.physical } : {}) } as Prisma.InputJsonValue };
 }
 
+type ProductTypeLike = "DIGITAL" | "PHYSICAL" | "SERVICE" | "BOOKABLE_SERVICE" | string;
+async function assertProductTypeModule(scope: SiteScope, type: ProductTypeLike) {
+  if (type === "DIGITAL") await assertSiteModuleEnabled(scope, "DIGITAL_PRODUCTS");
+  else if (type === "PHYSICAL") await assertSiteModuleEnabled(scope, "PHYSICAL_PRODUCTS");
+  else if (type === "SERVICE" || type === "BOOKABLE_SERVICE") await assertSiteModuleEnabled(scope, "SERVICES");
+}
+async function allowedProductTypes(scope: SiteScope): Promise<Set<string>> {
+  const { state } = await getSiteModules(scope.siteId, scope.tenantId);
+  const allowed = new Set<string>();
+  if (state.modules.DIGITAL_PRODUCTS) allowed.add("DIGITAL");
+  if (state.modules.PHYSICAL_PRODUCTS) allowed.add("PHYSICAL");
+  if (state.modules.SERVICES) { allowed.add("SERVICE"); allowed.add("BOOKABLE_SERVICE"); }
+  return allowed;
+}
+
 export async function createProduct(scope: SiteScope, input: z.infer<typeof import("./commerce.schemas.js").productInputSchema>) {
   moneyValid(input);
+  await assertProductTypeModule(scope, input.type);
   const data = normalizeInput(input);
   await validateProductRefs(scope, input);
   try {
@@ -129,6 +146,7 @@ export async function createProduct(scope: SiteScope, input: z.infer<typeof impo
 
 export async function updateProduct(scope: SiteScope, id: string, input: z.infer<typeof import("./commerce.schemas.js").productInputSchema>) {
   moneyValid(input);
+  await assertProductTypeModule(scope, input.type);
   const existing = await prisma.product.findFirst({ where: { id, tenantId: scope.tenantId, siteId: scope.siteId } });
   if (!existing) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
   if (existing.status === "ARCHIVED") throw new AppError(409, "PRODUCT_ARCHIVED", "No se puede editar un producto archivado");
@@ -276,6 +294,7 @@ export async function listDigitalAssets(scope: SiteScope, productId: string) {
   return assets.map((a) => ({ id: a.id, originalName: a.originalName, mimeType: a.mimeType, sizeBytes: a.sizeBytes, version: a.version, active: a.active, maxDownloads: a.maxDownloads, accessPeriodDays: a.accessPeriodDays, createdAt: a.createdAt.toISOString() }));
 }
 export async function uploadDigitalAsset(scope: SiteScope, productId: string, actorId: string, file: Express.Multer.File, meta: { maxDownloads?: number | null; accessPeriodDays?: number | null }) {
+  await assertSiteModuleEnabled(scope, "DIGITAL_PRODUCTS");
   const product = await prisma.product.findFirst({ where: { id: productId, tenantId: scope.tenantId, siteId: scope.siteId } });
   if (!product) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
   const ext = validateDigitalFile(file);
@@ -299,6 +318,7 @@ export async function uploadDigitalAsset(scope: SiteScope, productId: string, ac
   return { id: created.id, originalName: created.originalName, mimeType: created.mimeType, sizeBytes: created.sizeBytes, version: created.version, active: created.active, maxDownloads: created.maxDownloads, accessPeriodDays: created.accessPeriodDays, createdAt: created.createdAt.toISOString() };
 }
 export async function readDigitalAsset(scope: SiteScope, productId: string, assetId: string) {
+  await assertSiteModuleEnabled(scope, "DIGITAL_PRODUCTS");
   const asset = await prisma.digitalAsset.findFirst({ where: { id: assetId, productId, tenantId: scope.tenantId, siteId: scope.siteId } });
   if (!asset) throw new AppError(404, "ASSET_NOT_FOUND", "Archivo digital no encontrado");
   const buffer = await getObject(scope, "private", `${scope.tenantId}/${scope.siteId}/${productId}/${asset.fileName}`);
@@ -331,6 +351,7 @@ export function publicProductRecord(p: Product) { return publicProduct(p); }
 
 // Storefront
 export async function getStorefrontCatalog(scope: SiteScope, query: { category?: string; search?: string; featured?: boolean; sort?: string; page?: number; pageSize?: number }) {
+  const allowedTypes = await allowedProductTypes(scope);
   const catRowsAll = await prisma.productCategory.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId, status: "PUBLISHED" } });
   const catRows = catRowsAll
     .map((c) => categorySnapshot({ ...c, ...((c.publishedData as object | null) ?? {}) } as ProductCategory))
@@ -340,7 +361,7 @@ export async function getStorefrontCatalog(scope: SiteScope, query: { category?:
   const rows = await prisma.product.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId, status: "PUBLISHED" }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
   let items = rows
     .map(publicProduct)
-    .filter((p) => p.visible === true && !isDevTestBlocked(p.attributes))
+    .filter((p) => p.visible === true && !isDevTestBlocked(p.attributes) && allowedTypes.has(String(p.type)))
     .map((p) => ({ ...p, categoryIds: (p.categoryIds ?? []).filter((id) => publishedCategoryIds.has(id)) }))
     .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0) || String(a.name).localeCompare(String(b.name)));
   if (query.featured) items = items.filter((p) => p.featured === true);
@@ -374,8 +395,9 @@ export async function getStorefrontCatalog(scope: SiteScope, query: { category?:
 }
 
 export async function getStorefrontProduct(scope: SiteScope, slug: string) {
+  const allowedTypes = await allowedProductTypes(scope);
   const p = await prisma.product.findFirst({ where: { tenantId: scope.tenantId, siteId: scope.siteId, slug, status: "PUBLISHED" } });
-  if (!p) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
+  if (!p || !allowedTypes.has(p.type)) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
   const snap0 = publicProduct(p) as Record<string, unknown> & { relatedProductIds?: string[]; visible?: boolean };
   if (snap0.visible !== true || isDevTestBlocked(snap0.attributes)) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
   const relatedIds = (snap0.relatedProductIds ?? []) as string[];

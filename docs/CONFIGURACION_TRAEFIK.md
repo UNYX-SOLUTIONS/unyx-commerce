@@ -2,6 +2,8 @@
 
 **Objetivo:** reutilizar el Traefik existente del VPS de UNYX Solutions sin instalar un segundo Traefik ni modificar otros servicios. **Este documento es preparación: no se modificó el VPS, Traefik, DNS ni producción.**
 
+> **Nota Fase 9A.2 (2026-12-31):** el `docker-compose.yml` del VPS en `/docker/unyx-commerce` fue editado manualmente durante el primer intento real; antes de `git pull`/`update-git.sh` debe revisarse y conciliarse (el script exige árbol limpio). Los labels/router no cambiaron; el worker ya recibe `CORS_ORIGIN` vía `x-app-env` para evitar crash-loop. Secuencia manual y rollback en `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`; validación real con Traefik sigue pendiente.
+
 ## 1. Nomenclatura definitiva de dominios
 
 | Entorno | Panel administrativo | Backend API |

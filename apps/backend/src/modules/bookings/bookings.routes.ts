@@ -2,10 +2,11 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { requireAuth } from "../../middleware/auth.js";
 import { requireCmsPermission } from "../cms/authorization.js";
+import { requireSiteModule, requireStorefrontModule } from "../provisioning/siteModules.js";
 import * as controller from "./bookings.controller.js";
 
 export const bookingsAdminRouter = Router();
-bookingsAdminRouter.use(requireAuth);
+bookingsAdminRouter.use(requireAuth, requireSiteModule("BOOKINGS"));
 const read = requireCmsPermission("cms:read");
 const write = requireCmsPermission("cms:publish");
 
@@ -46,6 +47,7 @@ bookingsAdminRouter.post("/:id/resolve", write, controller.resolveBooking);
 
 export const bookingsStorefrontRouter = Router();
 const generalLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false });
+bookingsStorefrontRouter.use("/:siteKey/bookings", requireStorefrontModule("BOOKINGS"));
 const holdLimiter = rateLimit({ windowMs: 60_000, limit: 45, standardHeaders: true, legacyHeaders: false });
 const checkoutLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
 const actionLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });

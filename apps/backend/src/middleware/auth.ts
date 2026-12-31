@@ -5,10 +5,10 @@ import { env } from "../config/env.js";
 import { prisma } from "../config/prisma.js";
 
 export function signToken(
-  user: Pick<User, "id" | "email" | "role" | "tenantId">
+  user: Pick<User, "id" | "email" | "role" | "tenantId"> & { sessionVersion?: number }
 ): string {
   return jwt.sign(
-    { sub: user.id, email: user.email, role: user.role, tenantId: user.tenantId },
+    { sub: user.id, email: user.email, role: user.role, tenantId: user.tenantId, sv: user.sessionVersion ?? 0 },
     env.JWT_SECRET,
     { expiresIn: "8h", audience: "admin" }
   );
@@ -36,6 +36,11 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   if (!user || !user.active) {
     return res.status(401).json({ message: "Usuario no encontrado o inactivo" });
+  }
+
+  const currentSessionVersion = typeof (user as { sessionVersion?: number }).sessionVersion === "number" ? (user as { sessionVersion: number }).sessionVersion : 0;
+  if ((typeof payload.sv === "number" ? payload.sv : 0) !== currentSessionVersion) {
+    return res.status(401).json({ message: "Sesión administrativa invalidada; inicia sesión nuevamente" });
   }
 
   req.user = {

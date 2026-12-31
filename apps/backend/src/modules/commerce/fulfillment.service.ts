@@ -5,6 +5,7 @@ import { env } from "../../config/env.js";
 import { getObject } from "../../storage/storage.service.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { sha256 } from "../commerce/commerce.tokens.js";
+import { assertSiteModuleEnabled, isSiteModuleEnabled } from "../provisioning/siteModules.js";
 
 export const DEFAULT_TEST_DIGITAL_POLICY = { maxDownloads: 3, accessPeriodDays: 30, linkTtlMinutes: 60, isDefaultTestPolicy: true } as const;
 
@@ -23,6 +24,7 @@ export async function processPaymentConfirmed(tenantId: string, siteId: string, 
   if (payment.environment === "PRODUCTION" && payment.providerConfig.environment !== "PRODUCTION") return { fulfilled: false, reason: "ENVIRONMENT_MISMATCH", grants: [] };
   const digitalItems = order.items.filter((item) => item.productType === "DIGITAL");
   if (digitalItems.length === 0) return { fulfilled: false, reason: "NO_DIGITAL_ITEMS", grants: [] };
+if (!(await isSiteModuleEnabled(siteId, tenantId, "DIGITAL_DELIVERY"))) return { fulfilled: false, reason: "DIGITAL_DELIVERY_DISABLED", grants: [] };
   const results: Array<{ id: string; productName: string }> = [];
   for (const item of digitalItems) {
     const existingGrant = await prisma.downloadGrant.findUnique({ where: { orderItemId: item.id } });
@@ -78,6 +80,7 @@ export async function processPaymentConfirmed(tenantId: string, siteId: string, 
 export async function createDownloadToken(grantId: string, options: { replaceExisting?: boolean; ttlMinutes?: number } = {}) {
   const grant = await prisma.downloadGrant.findUnique({ where: { id: grantId } });
   if (!grant) throw new AppError(404, "GRANT_NOT_FOUND", "Permiso de descarga no encontrado");
+  await assertSiteModuleEnabled({ tenantId: grant.tenantId, siteId: grant.siteId }, "DIGITAL_DELIVERY");
   if (grant.status !== "ENABLED" || grant.revokedAt) throw new AppError(403, "GRANT_REVOKED", "El permiso de descarga no está vigente");
   const policy = (grant.policySnapshot ?? {}) as { linkTtlMinutes?: number };
   const ttl = options.ttlMinutes ?? (typeof policy.linkTtlMinutes === "number" ? policy.linkTtlMinutes : 60);
@@ -103,6 +106,7 @@ export async function resolveDownloadToken(tenantId: string, siteId: string, raw
 }
 
 export async function downloadGrantFile(tenantId: string, siteId: string, grantId: string, rawToken: string, context: { ipHash?: string } = {}) {
+  await assertSiteModuleEnabled({ tenantId, siteId }, "DIGITAL_DELIVERY");
   const resolved = await resolveDownloadToken(tenantId, siteId, rawToken);
   if (resolved.grant.id !== grantId) throw new AppError(403, "TOKEN_GRANT_MISMATCH", "El enlace no corresponde al archivo solicitado");
   if (!resolved.canDownload) throw new AppError(429, "DOWNLOAD_LIMIT_REACHED", "Se alcanzó el límite de descargas de este producto");

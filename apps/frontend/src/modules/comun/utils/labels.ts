@@ -19,9 +19,26 @@ export const TENANT_STATUS_LABELS: Record<TenantStatus, "Activo" | "Pendiente" |
   SUSPENDED: "Inactivo",
 };
 
-export const SITE_STATUS_LABELS: Record<SiteStatus, "Activo" | "Pendiente"> = {
+export const SITE_STATUS_LABELS: Record<SiteStatus, "Activo" | "Pendiente" | "Suspendido"> = {
   ACTIVE: "Activo",
   PENDING: "Pendiente",
+  SUSPENDED: "Suspendido",
+};
+
+export const SITE_ENVIRONMENT_LABELS: Record<string, string> = {
+  DEVELOPMENT: "Desarrollo",
+  STAGING: "Staging",
+  PRODUCTION: "Producción",
+};
+
+export const MODULE_PROFILE_LABELS: Record<string, string> = {
+  INFORMATIONAL: "Sitio informativo",
+  DIGITAL_STORE: "Tienda digital",
+  PHYSICAL_STORE: "Tienda física",
+  SERVICES: "Servicios",
+  BOOKINGS: "Reservas",
+  MIXED: "Modelo mixto",
+  CUSTOM: "Personalizado",
 };
 
 export const PAGE_STATUS_LABELS: Record<PageStatus, "Borrador" | "Publicado" | "Archivado"> = {

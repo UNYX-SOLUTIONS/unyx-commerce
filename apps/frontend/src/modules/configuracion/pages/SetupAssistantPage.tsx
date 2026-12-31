@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, CircleDashed, MinusCircle, RefreshCw, ArrowRight, ListChecks } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { AlertTriangle, Building2, CheckCircle2, CircleDashed, Globe, MinusCircle, RefreshCw, ArrowRight, ListChecks } from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
 import Card from "@/components/common/Card";
 import ActionButton from "@/components/common/ActionButton";
@@ -8,7 +8,7 @@ import EmptyState from "@/components/common/EmptyState";
 import SkeletonLoader from "@/components/common/SkeletonLoader";
 import InfoBadge from "@/components/common/InfoBadge";
 import { useCmsSite } from "@/modules/cms/hooks/useCmsSite";
-import CmsNoSite from "@/modules/cms/components/CmsNoSite";
+import { useTenant } from "@/hooks/useTenant";
 import { useToast } from "@/hooks/useToast";
 import { getApiErrorMessage } from "@/utils/apiError";
 import { getSetupChecklist, type ChecklistItem, type ChecklistStatus, type SetupChecklistResponse } from "../services/setupService";
@@ -43,6 +43,8 @@ function StatusIcon({ status }: { status: ChecklistStatus }) {
 
 export default function SetupAssistantPage() {
   const { tenantId, siteId, ready } = useCmsSite();
+  const { tenants, activeTenant, loading: tenantLoading, error: tenantError } = useTenant();
+  const navigate = useNavigate();
   const scope = useMemo(() => ({ tenantId: tenantId ?? "", siteId: siteId ?? "" }), [tenantId, siteId]);
   const { showError } = useToast();
   const [data, setData] = useState<SetupChecklistResponse | null>(null);
@@ -63,7 +65,58 @@ export default function SetupAssistantPage() {
   }, [ready, scope, showError]);
   useEffect(() => { void load(); }, [load]);
 
-  if (!ready) return <CmsNoSite title="Asistente de configuración" />;
+  if (tenantLoading && tenants.length === 0) {
+    return <div className="space-y-4"><PageHeader title="Asistente de configuración" subtitle="Cargando clientes y sitios..." /><SkeletonLoader count={5} /></div>;
+  }
+
+  if (tenants.length === 0) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Asistente de configuración" subtitle="A. Incorporación de un nuevo cliente y sitio. Cuando existan clientes podrás continuar con B. Configuración funcional de un sitio existente." />
+        {tenantError && <InfoBadge variant="error">{tenantError}</InfoBadge>}
+        <Card hover={false}>
+          <EmptyState
+            icon={<Building2 className="h-10 w-10 text-slate-300" />}
+            title="Todavía no hay clientes"
+            description="Para configurar un sitio primero debes crear un cliente y su sitio web. El asistente de 17 controles se abrirá automáticamente al crear el sitio."
+            action={<ActionButton onClick={() => navigate("/clientes?nuevo=1")}>Crear primer cliente</ActionButton>}
+          />
+        </Card>
+      </div>
+    );
+  }
+
+  if (activeTenant && activeTenant.sites.length === 0) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Asistente de configuración" subtitle="B. Configuración funcional de un sitio existente. Aún no hay sitios para el cliente seleccionado." />
+        <Card hover={false}>
+          <EmptyState
+            icon={<Globe className="h-10 w-10 text-slate-300" />}
+            title={`${activeTenant.name} aún no tiene sitios web`}
+            description="Crea el primer sitio del cliente con su perfil modular. Al guardarlo se seleccionará automáticamente y volverás a este asistente con los 17 controles reales."
+            action={<ActionButton onClick={() => navigate(`/clientes/${activeTenant.id}/gestion?nuevoSitio=1`)}>Crear primer sitio</ActionButton>}
+          />
+        </Card>
+      </div>
+    );
+  }
+
+  if (!ready) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Asistente de configuración" subtitle="B. Configuración funcional de un sitio existente." />
+        <Card hover={false}>
+          <EmptyState
+            icon={<Globe className="h-10 w-10 text-slate-300" />}
+            title="Selecciona un cliente y sitio web"
+            description="Usa el selector superior para elegir el sitio que deseas configurar, o créalo desde la gestión del cliente."
+            action={<ActionButton onClick={() => navigate("/clientes")}>Gestionar clientes</ActionButton>}
+          />
+        </Card>
+      </div>
+    );
+  }
 
   const items = (data?.items ?? []).filter((item) => filter === "ALL" || item.status === filter);
   const grouped = items.reduce<Record<string, ChecklistItem[]>>((acc, item) => {
@@ -76,9 +129,13 @@ export default function SetupAssistantPage() {
     <div className="space-y-6">
       <PageHeader
         title="Asistente de configuración"
-        subtitle="Checklist reutilizable por cliente y sitio. Cada estado se calcula con datos reales del entorno y enlaza al módulo correspondiente."
+        subtitle="B. Configuración funcional del sitio existente: 17 controles calculados con datos reales del entorno. Los módulos deshabilitados se muestran como no aplicables."
         action={<ActionButton variant="secondary" onClick={() => void load()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />Recalcular</ActionButton>}
       />
+
+      <InfoBadge variant="info">
+        Crear un cliente o un sitio es una incorporación (A) y se realiza desde Clientes. Este asistente es la configuración funcional (B) del sitio seleccionado, con permisos y validaciones reales de backend.
+      </InfoBadge>
 
       {error && <InfoBadge variant="error">{error}</InfoBadge>}
 
@@ -93,9 +150,11 @@ export default function SetupAssistantPage() {
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Cliente / sitio</p>
                   <h2 className="mt-1 font-display text-xl font-bold text-slate-900 dark:text-slate-100">{data.tenant.name} · {data.site.name}</h2>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{data.site.domain ?? "Sin dominio configurado"} · {data.site.status} · {data.site.timezone}</p>
+                  {data.modules && <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Perfil modular: {MODEL_LABELS[data.modules.profile] ?? data.modules.profile} · {Object.values(data.modules.modules).filter(Boolean).length} módulo(s) habilitado(s)</p>}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {data.businessModels.map((model) => <span key={model} className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300">{MODEL_LABELS[model] ?? model}</span>)}
+                  <Link to="/clientes" className="rounded-full border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300">Gestionar módulos del sitio</Link>
                 </div>
               </div>
               <div className="mt-5">

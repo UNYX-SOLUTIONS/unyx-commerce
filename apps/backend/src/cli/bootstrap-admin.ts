@@ -1,10 +1,14 @@
 import { pathToFileURL } from "node:url";
-import readline from "node:readline/promises";
-import { stdin as input, stdout as output } from "node:process";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import {
+  assertPasswordMatchesPersisted,
+  isValidAdminEmail,
+  normalizeAdminEmail,
+  promptPasswordWithConfirmation,
+  promptVisible,
+  validateAdminPassword,
+} from "./admin-cli-utils.js";
 
 export interface BootstrapAdminInput {
   email: string;
@@ -12,85 +16,82 @@ export interface BootstrapAdminInput {
   name?: string;
 }
 
+/** Alias compatible con pruebas existentes. */
 export function validateBootstrapPassword(password: string): string | null {
-  if (password.length < 12 || password.length > 128) return "La contraseña debe tener entre 12 y 128 caracteres";
-  if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password)) return "La contraseña debe incluir mayúscula, minúscula y número";
-  return null;
+  return validateAdminPassword(password);
+}
+
+export async function hasSuperAdmin(client: PrismaClient): Promise<{ exists: boolean; id?: string; email?: string }> {
+  const existing = await client.user.findFirst({ where: { role: "SUPER_ADMIN" }, select: { id: true, email: true } });
+  return existing ? { exists: true, id: existing.id, email: existing.email } : { exists: false };
 }
 
 export async function createInitialSuperAdmin(client: PrismaClient, data: BootstrapAdminInput): Promise<{ created: boolean; email: string; reason?: string }> {
-  const email = data.email.trim().toLowerCase();
-  if (!EMAIL_RE.test(email)) throw new Error("Correo electrónico inválido");
-  const passwordError = validateBootstrapPassword(data.password);
+  const email = normalizeAdminEmail(data.email);
+  if (!isValidAdminEmail(email)) throw new Error("Correo electrónico inválido");
+  const passwordError = validateAdminPassword(data.password);
   if (passwordError) throw new Error(passwordError);
   const passwordHash = await bcrypt.hash(data.password, 12);
+  if (!(await bcrypt.compare(data.password, passwordHash))) {
+    throw new Error("No fue posible verificar el hash generado antes de persistir");
+  }
   const name = (data.name?.trim() || "Superadministrador UNYX").slice(0, 120);
-  return client.$transaction(async (tx) => {
+
+  const created = await client.$transaction(async (tx) => {
     await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext('unyx-commerce-bootstrap-admin'))");
     const existingSuper = await tx.user.findFirst({ where: { role: "SUPER_ADMIN" }, select: { id: true, email: true } });
     if (existingSuper) {
-      return { created: false, email: existingSuper.email, reason: "Ya existe un SUPER_ADMIN; no se sobrescribe ni se crea otro" };
+      return { created: false as const, email: existingSuper.email, reason: "Ya existe un SUPER_ADMIN; no se sobrescribe ni se crea otro" };
     }
     const existingEmail = await tx.user.findUnique({ where: { email }, select: { id: true, role: true } });
     if (existingEmail) throw new Error("El correo ya está registrado con otro rol; usa otro correo o revisa la cuenta existente");
-    await tx.user.create({ data: { email, passwordHash, name, role: "SUPER_ADMIN", active: true, tenantId: null } });
-    return { created: true, email };
+    const user = await tx.user.create({ data: { email, passwordHash, name, role: "SUPER_ADMIN", active: true, tenantId: null }, select: { id: true } });
+    await tx.adminAuditLog.create({
+      data: { action: "ADMIN_BOOTSTRAPPED", targetUserId: user.id, actor: "cli", metadata: { role: "SUPER_ADMIN", sessionVersion: 0 } },
+    });
+    return { created: true as const, email, userId: user.id };
   });
-}
 
-async function promptVisible(question: string): Promise<string> {
-  const rl = readline.createInterface({ input, output });
+  if (!created.created) return { created: false, email: created.email, reason: created.reason };
   try {
-    return (await rl.question(question)).trim();
-  } finally {
-    rl.close();
+    await assertPasswordMatchesPersisted(client, created.userId, data.password);
+  } catch (error) {
+    // Compensación: no dejar una cuenta con hash no verificable.
+    await client.user.delete({ where: { id: created.userId } }).catch(() => undefined);
+    await client.adminAuditLog.create({ data: { action: "ADMIN_BOOTSTRAP_VERIFICATION_FAILED", targetUserId: created.userId, actor: "cli", metadata: { role: "SUPER_ADMIN" } } }).catch(() => undefined);
+    throw error;
   }
-}
-
-async function promptHidden(question: string): Promise<string> {
-  if (!input.isTTY) throw new Error("Se requiere TTY para el prompt oculto o usar ADMIN_PASSWORD en un entorno seguro no persistente");
-  return new Promise((resolve, reject) => {
-    let value = "";
-    const wasRaw = input.isRaw;
-    input.setRawMode(true);
-    input.resume();
-    output.write(question);
-    const cleanup = () => {
-      input.off("data", onData);
-      if (input.isTTY) input.setRawMode(Boolean(wasRaw));
-      input.pause();
-      output.write("\n");
-    };
-    const onData = (chunk: Buffer) => {
-      const text = chunk.toString("utf8");
-      if (text === "\u0003") { cleanup(); reject(new Error("Cancelado")); return; }
-      if (text === "\r" || text === "\n") { cleanup(); resolve(value); return; }
-      if (text === "\u007f" || text === "\b") { value = value.slice(0, -1); output.write("\b \b"); return; }
-      let hasControl = false;
-      for (let index = 0; index < text.length; index += 1) {
-        if (text.charCodeAt(index) < 32) { hasControl = true; break; }
-      }
-      if (text.length > 0 && !hasControl) { value += text; output.write("*"); }
-    };
-    input.on("data", onData);
-  });
+  return { created: true, email: created.email };
 }
 
 async function main() {
   const args = process.argv.slice(2);
-  if (!args.includes("--confirm")) {
-    console.error("Uso: node apps/backend/dist/cli/bootstrap-admin.js --confirm");
-    console.error("Este comando crea el primer SUPER_ADMIN de forma idempotente y nunca sobrescribe uno existente.");
-    process.exit(1);
-  }
+  const isCheck = args.includes("--check");
   const prisma = new PrismaClient();
   try {
-    const email = (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase() || (await promptVisible("Correo del SUPER_ADMIN: ")).toLowerCase();
-    if (!EMAIL_RE.test(email)) throw new Error("Correo electrónico inválido");
-    const password = process.env.ADMIN_PASSWORD || (await promptHidden("Contraseña (mín. 12, mayúscula, minúscula y número): "));
+    if (isCheck) {
+      const status = await hasSuperAdmin(prisma);
+      console.log(status.exists ? "SUPERADMIN_EXISTS=yes" : "SUPERADMIN_EXISTS=no");
+      return;
+    }
+    if (!args.includes("--confirm")) {
+      console.error("Uso: node apps/backend/dist/cli/bootstrap-admin.js --confirm | --check");
+      console.error("Este comando crea el primer SUPER_ADMIN de forma idempotente y nunca sobrescribe uno existente.");
+      console.error("Para restablecer una contraseña administrativa usa reset-admin-password.js --confirm.");
+      process.exitCode = 1;
+      return;
+    }
+    const existing = await hasSuperAdmin(prisma);
+    if (existing.exists) {
+      console.log("No se crean cambios: ya existe un SUPER_ADMIN; no se sobrescribe ni se crea otro. Usa reset-admin-password.js para recuperación autorizada.");
+      return;
+    }
+    const email = normalizeAdminEmail(process.env.ADMIN_EMAIL ?? "") || normalizeAdminEmail(await promptVisible("Correo del SUPER_ADMIN: "));
+    if (!isValidAdminEmail(email)) throw new Error("Correo electrónico inválido");
+    const password = await promptPasswordWithConfirmation("Contraseña del SUPER_ADMIN");
     const result = await createInitialSuperAdmin(prisma, { email, password, name: process.env.ADMIN_NAME });
     if (result.created) {
-      console.log(`SUPER_ADMIN creado: ${result.email}`);
+      console.log(`SUPER_ADMIN creado y verificado con bcrypt.compare: ${result.email}`);
       console.log("Guarda la contraseña en un gestor seguro; no se muestra ni se registra en logs.");
     } else {
       console.log(`No se crean cambios: ${result.reason}.`);

@@ -4,11 +4,14 @@ import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "re
 import MainLayout from "@/layouts/MainLayout";
 import ProtectedRoute from "@/app/ProtectedRoute";
 import RoleRoute from "@/app/RoleRoute";
+import ModuleRoute from "@/app/ModuleRoute";
 import LoginPage from "@/modules/autenticacion/pages/LoginPage";
+import AdminAccessAcceptPage from "@/modules/autenticacion/pages/AdminAccessAcceptPage";
 import ModulePlaceholderPage from "@/modules/comun/pages/ModulePlaceholderPage";
 
 const DashboardPage = lazy(() => import("@/modules/dashboard/pages/DashboardPage"));
 const ClientsPage = lazy(() => import("@/modules/clientes/pages/ClientsPage"));
+const ClientManagementPage = lazy(() => import("@/modules/clientes/pages/ClientManagementPage"));
 const TenantDashboardPage = lazy(
   () => import("@/modules/dashboard/pages/TenantDashboardPage")
 );
@@ -60,6 +63,10 @@ export const router = createBrowserRouter([
     element: <LoginPage />,
   },
   {
+    path: "/activar-admin",
+    element: <AdminAccessAcceptPage />,
+  },
+  {
     path: "/",
     element: (
       <ProtectedRoute>
@@ -104,35 +111,43 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: "clientes/:tenantId/gestion",
+        element: (
+          <RoleRoute roles={["SUPER_ADMIN"]}>
+            {withSuspense(ClientManagementPage)}
+          </RoleRoute>
+        ),
+      },
+      {
         path: "sitio-web/paginas",
-        element: withSuspense(PagesPage),
+        element: <ModuleRoute module="CMS">{withSuspense(PagesPage)}</ModuleRoute>,
       },
       {
         path: "sitio-web/paginas/:pageId/editor",
-        element: withSuspense(EditorPage),
+        element: <ModuleRoute module="CMS">{withSuspense(EditorPage)}</ModuleRoute>,
       },
       {
         path: "sitio-web/multimedia",
-        element: withSuspense(MediaLibraryPage),
+        element: <ModuleRoute module="CMS">{withSuspense(MediaLibraryPage)}</ModuleRoute>,
       },
       {
         path: "sitio-web/menus",
-        element: withSuspense(MenusPage),
+        element: <ModuleRoute module="CMS">{withSuspense(MenusPage)}</ModuleRoute>,
       },
       {
         path: "sitio-web/globales",
-        element: withSuspense(GlobalesPage),
+        element: <ModuleRoute module="CMS">{withSuspense(GlobalesPage)}</ModuleRoute>,
       },
       {
         path: "sitio-web/identidad-visual",
-        element: withSuspense(IdentityVisualPage),
+        element: <ModuleRoute module="CMS">{withSuspense(IdentityVisualPage)}</ModuleRoute>,
       },
-      { path: "comercio/productos", element: withSuspense(ProductsPage) },
-      { path: "comercio/productos/:id", element: withSuspense(ProductEditorPage) },
-      { path: "comercio/categorias", element: withSuspense(CategoriesPage) },
-      { path: "comercio/pedidos", element: withSuspense(OrdersPage) },
-      { path: "comercio/pedidos/:id", element: withSuspense(OrderDetailPage) },
-      { path: "comercio/clientes", element: withSuspense(CustomersPage) },
+      { path: "comercio/productos", element: <ModuleRoute module="CATALOG">{withSuspense(ProductsPage)}</ModuleRoute> },
+      { path: "comercio/productos/:id", element: <ModuleRoute module="CATALOG">{withSuspense(ProductEditorPage)}</ModuleRoute> },
+      { path: "comercio/categorias", element: <ModuleRoute module="CATALOG">{withSuspense(CategoriesPage)}</ModuleRoute> },
+      { path: "comercio/pedidos", element: <ModuleRoute module="CATALOG">{withSuspense(OrdersPage)}</ModuleRoute> },
+      { path: "comercio/pedidos/:id", element: <ModuleRoute module="CATALOG">{withSuspense(OrderDetailPage)}</ModuleRoute> },
+      { path: "comercio/clientes", element: <ModuleRoute module="BUYER_MANAGEMENT">{withSuspense(CustomersPage)}</ModuleRoute> },
       {
         path: "comercio/cupones",
         element: (
@@ -143,12 +158,12 @@ export const router = createBrowserRouter([
           />
         ),
       },
-      { path: "comercio/pagos", element: withSuspense(PaymentsPage) },
-      { path: "comercio/pagos/:id", element: withSuspense(PaymentDetailPage) },
-      { path: "reservas/calendario", element: withSuspense(BookingCalendarPage) },
-      { path: "reservas/servicios", element: withSuspense(BookingServicesPage) },
-      { path: "reservas/disponibilidad", element: withSuspense(BookingAvailabilityPage) },
-      { path: "gestion/notificaciones", element: withSuspense(NotificationsPage) },
+      { path: "comercio/pagos", element: <ModuleRoute module="PAYMENTS">{withSuspense(PaymentsPage)}</ModuleRoute> },
+      { path: "comercio/pagos/:id", element: <ModuleRoute module="PAYMENTS">{withSuspense(PaymentDetailPage)}</ModuleRoute> },
+      { path: "reservas/calendario", element: <ModuleRoute module="BOOKINGS">{withSuspense(BookingCalendarPage)}</ModuleRoute> },
+      { path: "reservas/servicios", element: <ModuleRoute module="BOOKINGS">{withSuspense(BookingServicesPage)}</ModuleRoute> },
+      { path: "reservas/disponibilidad", element: <ModuleRoute module="BOOKINGS">{withSuspense(BookingAvailabilityPage)}</ModuleRoute> },
+      { path: "gestion/notificaciones", element: <ModuleRoute module="NOTIFICATIONS">{withSuspense(NotificationsPage)}</ModuleRoute> },
       {
         path: "gestion/reportes",
         element: (

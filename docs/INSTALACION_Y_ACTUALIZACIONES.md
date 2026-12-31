@@ -51,16 +51,17 @@ PROJECT_DIR=/docker/unyx-commerce ENV_FILE=/docker/unyx-commerce/.env.staging \
 2. Valida `docker compose config` y construye imágenes etiquetadas con `UNYX_COMMERCE_IMAGE_TAG`.
 3. Inicia PostgreSQL dedicado (sin puertos públicos) y espera `healthy`.
 4. Ejecuta `prisma migrate deploy` (idempotente).
-5. Ejecuta el CLI `bootstrap-admin.js --confirm` con prompt oculto; **no usa contraseñas por defecto ni sobrescribe un SUPER_ADMIN existente**.
-6. Opcionalmente `RUN_CONTENT_SEED=true` (solo si `APP_ENV != production`) ejecuta seed de contenido **sin usuarios por defecto**; nunca en producción.
+5. Ejecuta `bootstrap-admin.js --check`; si no existe SUPER_ADMIN, ejecuta `bootstrap-admin.js --confirm` con `-it` y prompt oculto (correo, contraseña y confirmación). **No usa contraseñas por defecto, no sobrescribe un SUPER_ADMIN existente y exige TTY interactiva**.
+6. No ejecuta seed de contenido ni crea usuarios demo; el instalador no siembra datos. El seed manual (`seed.sh`) solo permite staging/desarrollo y rechaza `APP_ENV=production`.
 7. Levanta backend/worker/frontend, espera healthchecks (`http://127.0.0.1:3000/api/health/ready`, worker heartbeat) y verifica salud interna.
 8. Registra commit/tag/entorno en `.deployed-version` y comprueba URLs públicas (advierte si DNS/TLS aún no está listo; no modifica Traefik/DNS).
 
 Notas:
 
 - PostgreSQL, backend y worker no publican puertos; el frontend en staging/producción tampoco publica puertos (solo Traefik). En dev local, `docker-compose.dev.yml` publica frontend/PostgreSQL/Mailpit en loopback.
-- Si el bootstrap no tiene TTY falla explícitamente; ejecutar en sesión interactiva o usar `ADMIN_EMAIL`/`ADMIN_PASSWORD` solo en entorno seguro no persistente.
+- Si el bootstrap no tiene TTY falla explícitamente; ejecutar en sesión SSH interactiva (y con `docker compose run --rm --no-deps -it backend ...`). No se aceptan contraseñas por `ADMIN_PASSWORD` ni por variables/argumentos. Para recuperación autorizada usar `reset-admin-password.js --confirm` con `-it`, que incrementa `sessionVersion` e invalida sesiones previas.
 - No ejecutar `prisma migrate reset`, seed de desarrollo en producción ni `docker compose down -v`.
+- Si el `docker-compose.yml` del VPS fue editado manualmente, revisar `git status`/diff y conciliarlo antes de actualizar; `update-git.sh` exige árbol limpio y no sobrescribe cambios locales. Ver `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`.
 
 ## 4. Generación segura de secretos
 

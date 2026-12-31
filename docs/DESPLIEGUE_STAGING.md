@@ -3,6 +3,8 @@
 # Despliegue Staging — UNYX Commerce (Fase 9A)
 
 > **No desplegado.** Documento y archivos preparados. Docker no está disponible en esta máquina; dominios/DNS son propuestas pendientes de autorización. No se modificó el VPS ni DNS.
+>
+> **Actualización Fase 9A.2 (2026-12-31):** correcciones derivadas del primer intento real en staging y secuencia manual de actualización/rollback en `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`; validación Docker/VPS sigue pendiente.
 
 ## 1. Separación de entornos
 

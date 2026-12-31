@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { requireAuth } from "../../middleware/auth.js";
 import { requireCmsPermission } from "../cms/authorization.js";
+import { requireSiteModule } from "../provisioning/siteModules.js";
 import * as c from "./notifications.controller.js";
 
 export const notificationsAdminRouter = Router();
-notificationsAdminRouter.use(requireAuth);
+notificationsAdminRouter.use(requireAuth, requireSiteModule("NOTIFICATIONS"));
 const read = requireCmsPermission("cms:read");
 const write = requireCmsPermission("cms:publish");
 notificationsAdminRouter.get("/templates", read, c.listTemplates);

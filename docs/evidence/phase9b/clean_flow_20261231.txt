@@ -1,0 +1,38 @@
+Fase 9B — Flujo limpio sobre base temporal `unyx_commerce_phase9b_clean` (sin seed)
+Fecha: 2026-12-31
+Comandos:
+  1) CREATE DATABASE unyx_commerce_phase9b_clean (base vacía)
+  2) prisma migrate deploy --schema prisma/schema.prisma  -> 15 migraciones aplicadas
+  3) PHASE9B_CLEAN_DB=1 DATABASE_URL=.../unyx_commerce_phase9b_clean pnpm --filter @unyx-commerce/backend exec tsx scripts/phase9b-clean-flow.ts
+
+Salida resumida:
+STEP 1 MIGRATIONS: applied externally (prisma migrate deploy)
+STEP 2 BOOTSTRAP: SUPER_ADMIN creado y verificado (idempotente)
+STEP 3 LOGIN: SUPER_ADMIN autenticado
+STEP 4 CLIENT_A: cmyc18acc0003s4i0ptvvtcn0 (limpio-a-9fe6a7fb)
+STEP 5 SITE_A: cmyc18ad50006s4i001mwokzf (sitio-limpio-a-9fe6a7fb)
+STEP 6 MODULES: perfil MIXED con 10 módulos habilitados
+STEP 7 ADMIN_A: cmyc18ag8000es4i08n248j9b activado por enlace de un solo uso y login OK
+STEP 8 STORAGE: proveedor local configurado con auditoría
+STEP 9 SETUP_ASSISTANT: 17 controles, perfil MIXED, completados 2
+STEP 10 CMS_PAGE: cmyc18b3b000os4i0ebf3fi1o publicada y visible en Storefront
+STEP 11 PRODUCTS: digital cmyc18b5y000ss4i06w6jqbw1 publicado; servicio reservable cmyc18b96000ws4i0bt6z2ic1 creado
+STEP 12 SANDBOX: compra digital ORD-2026-000001 pagada en Sandbox (1500 USD); reserva Sandbox validada por bookings.integration sobre esta misma base limpia
+STEP 13 CLIENT_B: cmyc18be9001ws4i0wqanfu1d con sitio cmyc18bea001ys4i08gjuc3hv
+STEP 14 ISOLATION: listado filtrado, acceso cruzado 403 y aprovisionamiento solo SUPER_ADMIN
+STEP 15 SUSPENSION: cliente suspendido bloquea Storefront (403 TENANT_SUSPENDED) y reactivación restaura servicio
+STEP 16 NO_DUPLICATES: {"tenants":2,"sites":2,"admins":1,"pages":1,"products":2,"services":1} · auditoría 11 eventos sin secretos
+PHASE9B_CLEAN_FLOW: OK
+
+Reserva Sandbox en la misma base temporal:
+  vitest run tests/bookings.integration.test.ts -> Test Files 1 passed (1), Tests 19 passed (19)
+
+Pruebas adicionales:
+  Backend main DB: 22 test files passed, 125 tests passed (incluye phase9b.provisioning.integration y provisioning.unit)
+  Frontend: 6 test files passed, 24 tests passed
+  Pao: 2 test files passed, 12 tests passed
+  type-check backend/frontend, lint, build y prisma validate: OK
+
+No ejecutado / bloqueado:
+  - Playwright E2E: @playwright/test no pudo instalarse (timeout sin conectividad/caché) y no hay Chromium; spec y config quedaron creados.
+  - Docker/VPS real: sin Docker local ni acceso/modificación al VPS; migración y despliegue manual documentados en docs/APROVISIONAMIENTO_NUEVOS_CLIENTES.md.

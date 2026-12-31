@@ -4,7 +4,32 @@ export const userRoleEnum = z.enum(["SUPER_ADMIN", "CLIENT_ADMIN"]);
 
 export const tenantStatusEnum = z.enum(["ACTIVE", "PENDING", "SUSPENDED"]);
 
-export const siteStatusEnum = z.enum(["ACTIVE", "PENDING"]);
+export const siteStatusEnum = z.enum(["ACTIVE", "PENDING", "SUSPENDED"]);
+
+export const siteEnvironmentEnum = z.enum(["DEVELOPMENT", "STAGING", "PRODUCTION"]);
+
+export const moduleProfileEnum = z.enum([
+  "INFORMATIONAL",
+  "DIGITAL_STORE",
+  "PHYSICAL_STORE",
+  "SERVICES",
+  "BOOKINGS",
+  "MIXED",
+  "CUSTOM",
+]);
+
+export const platformModuleKeyEnum = z.enum([
+  "CMS",
+  "CATALOG",
+  "DIGITAL_PRODUCTS",
+  "PHYSICAL_PRODUCTS",
+  "SERVICES",
+  "BOOKINGS",
+  "PAYMENTS",
+  "NOTIFICATIONS",
+  "BUYER_MANAGEMENT",
+  "DIGITAL_DELIVERY",
+]);
 
 export const loginSchema = z.object({
   email: z.email("Ingresa un correo electrónico válido").toLowerCase(),
@@ -16,32 +41,138 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(8, "La nueva contraseña debe tener al menos 8 caracteres"),
 });
 
+const slugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(2, "El slug debe tener al menos 2 caracteres")
+  .max(80)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "El slug solo admite minúsculas, números y guiones");
+
+const normalizedDomainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(180)
+  .refine(
+    (value) => value === "" || /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(value),
+    "El dominio solo admite letras minúsculas, números, puntos y guiones (sin protocolo ni ruta)"
+  );
+
+const allowedOriginSchema = z
+  .string()
+  .trim()
+  .url("Ingresa un origen http(s) válido")
+  .transform((value) => value.replace(/\/+$/, ""))
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return (url.protocol === "http:" || url.protocol === "https:") && url.origin === value;
+    } catch {
+      return false;
+    }
+  }, "El origen debe ser exactamente scheme://host[:port] sin ruta");
+
+const timeZoneSchema = z
+  .string()
+  .trim()
+  .min(3)
+  .max(80)
+  .refine((value) => {
+    try {
+      new Intl.DateTimeFormat("es-EC", { timeZone: value }).format(new Date());
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Zona horaria IANA inválida");
+
+const currencySchema = z.string().trim().toUpperCase().length(3).regex(/^[A-Z]{3}$/, "Usa un código de moneda ISO de 3 letras");
+
+export const siteCreateSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  slug: slugSchema,
+  domain: normalizedDomainSchema.optional().or(z.literal("")),
+  allowedOrigins: z.array(allowedOriginSchema).max(30).default([]),
+  locale: z.string().trim().min(2).max(20).default("es-EC"),
+  currency: currencySchema.default("USD"),
+  timezone: timeZoneSchema.default("America/Guayaquil"),
+  environment: siteEnvironmentEnum.default("STAGING"),
+  status: siteStatusEnum.default("PENDING"),
+  moduleProfile: moduleProfileEnum.optional(),
+  modules: z.record(platformModuleKeyEnum, z.boolean()).optional(),
+}).strict();
+
+export const siteUpdateSchema = siteCreateSchema.partial().strict();
+
+export const siteModulesUpdateSchema = z.object({
+  profile: moduleProfileEnum.optional(),
+  modules: z.record(platformModuleKeyEnum, z.boolean()),
+}).strict();
+
 export const tenantSiteInputSchema = z.object({
   name: z.string().trim().min(2).max(120),
-  domain: z.string().trim().min(3).max(180).optional().or(z.literal("")),
+  slug: slugSchema.optional(),
+  domain: normalizedDomainSchema.optional().or(z.literal("")),
+  allowedOrigins: z.array(allowedOriginSchema).max(30).optional(),
+  locale: z.string().trim().min(2).max(20).optional(),
+  currency: currencySchema.optional(),
+  timezone: timeZoneSchema.optional(),
+  environment: siteEnvironmentEnum.optional(),
   status: siteStatusEnum.default("PENDING"),
+  moduleProfile: moduleProfileEnum.optional(),
+  modules: z.record(platformModuleKeyEnum, z.boolean()).optional(),
 });
 
 export const tenantCreateSchema = z.object({
   name: z.string().trim().min(2).max(120),
-  slug: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .min(2)
-    .max(80)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "El slug solo admite minúsculas, números y guiones"),
+  legalName: z.string().trim().max(180).optional().or(z.literal("")),
+  taxId: z.string().trim().max(40).optional().or(z.literal("")),
+  slug: slugSchema,
   contactEmail: z.email().optional().or(z.literal("")),
+  contactPhone: z.string().trim().max(40).optional().or(z.literal("")),
+  country: z.string().trim().toUpperCase().length(2).default("EC"),
+  currency: currencySchema.default("USD"),
+  timezone: timeZoneSchema.default("America/Guayaquil"),
   status: tenantStatusEnum.default("PENDING"),
   site: tenantSiteInputSchema.optional(),
 });
 
 export const tenantUpdateSchema = tenantCreateSchema.partial();
 
+export const tenantStatusUpdateSchema = z.object({
+  status: z.enum(["ACTIVE", "PENDING", "SUSPENDED"]),
+}).strict();
+
 export const tenantQuerySchema = z.object({
   search: z.string().trim().optional(),
   status: tenantStatusEnum.optional(),
 });
+
+export const adminInviteSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  email: z.email("Ingresa un correo electrónico válido").toLowerCase(),
+  role: z.enum(["CLIENT_ADMIN"]).default("CLIENT_ADMIN"),
+}).strict();
+
+export const adminUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  active: z.boolean().optional(),
+}).strict();
+
+export const adminAccessAcceptSchema = z.object({
+  token: z.string().trim().min(20).max(300),
+  password: z.string().min(12, "La contraseña debe tener al menos 12 caracteres").max(200),
+}).strict();
+
+export const storefrontCredentialCreateSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  allowedOrigins: z.array(allowedOriginSchema).max(30).default([]),
+}).strict();
+
+export const storefrontCredentialRotateSchema = z.object({
+  allowedOrigins: z.array(allowedOriginSchema).max(30).optional(),
+}).strict();
 
 /* =========================================================
  * CMS - Contratos compartidos
@@ -474,11 +605,23 @@ export const menuItemsUpdateSchema = z
 export type UserRoleInput = z.infer<typeof userRoleEnum>;
 export type TenantStatusInput = z.infer<typeof tenantStatusEnum>;
 export type SiteStatusInput = z.infer<typeof siteStatusEnum>;
+export type SiteEnvironmentInput = z.infer<typeof siteEnvironmentEnum>;
+export type ModuleProfileInput = z.infer<typeof moduleProfileEnum>;
+export type PlatformModuleKeyInput = z.infer<typeof platformModuleKeyEnum>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type TenantCreateInput = z.infer<typeof tenantCreateSchema>;
 export type TenantUpdateInput = z.infer<typeof tenantUpdateSchema>;
+export type TenantStatusUpdateInput = z.infer<typeof tenantStatusUpdateSchema>;
 export type TenantQueryInput = z.infer<typeof tenantQuerySchema>;
+export type SiteCreateInput = z.infer<typeof siteCreateSchema>;
+export type SiteUpdateInput = z.infer<typeof siteUpdateSchema>;
+export type SiteModulesUpdateInput = z.infer<typeof siteModulesUpdateSchema>;
+export type AdminInviteInput = z.infer<typeof adminInviteSchema>;
+export type AdminUpdateInput = z.infer<typeof adminUpdateSchema>;
+export type AdminAccessAcceptInput = z.infer<typeof adminAccessAcceptSchema>;
+export type StorefrontCredentialCreateInput = z.infer<typeof storefrontCredentialCreateSchema>;
+export type StorefrontCredentialRotateInput = z.infer<typeof storefrontCredentialRotateSchema>;
 
 export type PageStatusInput = z.infer<typeof pageStatusEnum>;
 export type PageQueryInput = z.infer<typeof pageQuerySchema>;

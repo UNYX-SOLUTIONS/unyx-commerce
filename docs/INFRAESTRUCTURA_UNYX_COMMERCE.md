@@ -1,8 +1,8 @@
 # Infraestructura UNYX Commerce — Fase 9A
 
-**Fecha:** 2026-12-30  
-**Referencia:** Documento maestro v0.12, resultados Fase 8.1.  
-**Estado de validación Docker:** **BLOQUEADA en esta máquina** (ver `VALIDACION_DOCKER_FASE9A.md`). Este documento prepara la arquitectura y los procedimientos; no afirma ejecución en Docker ni despliegue en VPS.
+**Fecha:** 2026-12-30 (actualizado 2026-12-31, Fase 9A.2)  
+**Referencia:** Documento maestro v0.16, resultados Fases 8.1/9A/9A.1/9A.2.  
+**Estado de validación Docker:** **BLOQUEADA en esta máquina** (ver `VALIDACION_DOCKER_FASE9A.md`). Este documento prepara la arquitectura y los procedimientos; no afirma ejecución en Docker ni despliegue en VPS. Correcciones 9A.2 (ancla `x-app-env`/`CORS_ORIGIN`, scripts seguros, bootstrap/reset con TTY y `sessionVersion`, instalador/actualización reanudables) en `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`.
 
 ## 1. Diagrama de arquitectura
 

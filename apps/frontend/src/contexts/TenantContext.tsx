@@ -23,6 +23,7 @@ export interface TenantContextValue {
   error: string | null;
   setActiveTenantId: (tenantId: string) => void;
   setActiveSiteId: (siteId: string) => void;
+  activateTenantSite: (tenantId: string, siteId: string | null) => void;
   refreshTenants: () => Promise<void>;
 }
 
@@ -147,6 +148,14 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     [activeTenant]
   );
 
+  const activateTenantSite = useCallback((tenantId: string, siteId: string | null) => {
+    setActiveTenantIdState(tenantId);
+    setActiveSiteIdState(siteId);
+    localStorage.setItem(ACTIVE_TENANT_KEY, tenantId);
+    if (siteId) localStorage.setItem(ACTIVE_SITE_KEY, siteId);
+    else localStorage.removeItem(ACTIVE_SITE_KEY);
+  }, []);
+
   const value = useMemo(
     () => ({
       tenants,
@@ -158,6 +167,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       error,
       setActiveTenantId,
       setActiveSiteId,
+      activateTenantSite,
       refreshTenants,
     }),
     [
@@ -170,6 +180,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       error,
       setActiveTenantId,
       setActiveSiteId,
+      activateTenantSite,
       refreshTenants,
     ]
   );

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { getNavigationGroups } from "@/app/navigation";
 import { useAuth } from "@/hooks/useAuth";
+import { useTenant } from "@/hooks/useTenant";
 import ThemeOptions from "@/components/layout/ThemeOptions";
 
 const COLLAPSE_KEY = "unyx_commerce_sidebar_collapsed";
@@ -23,6 +24,7 @@ export default function Sidebar({
   onClose = () => {},
 }: SidebarProps) {
   const { user } = useAuth();
+  const { activeSite } = useTenant();
   const [collapsed, setCollapsed] = useState<boolean>(
     () => localStorage.getItem(COLLAPSE_KEY) === "1"
   );
@@ -34,7 +36,7 @@ export default function Sidebar({
   const itemClass =
     "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors";
   const labelClass = collapsed ? "md:hidden" : "";
-  const groups = user ? getNavigationGroups(user.role) : [];
+  const groups = user ? getNavigationGroups(user.role, activeSite?.modules?.modules) : [];
 
   return (
     <>

@@ -1,5 +1,7 @@
 # Almacenamiento y Storage Providers — Fase 9A
 
+> **Nota Fase 9A.2 (2026-12-31):** el proveedor local se sirve por `/api/uploads/:tenantId/:siteId/:fileName` usando `getObject`/`normalizeStorageKey`; `UPLOAD_DIR`/`PRIVATE_UPLOAD_DIR` deben coincidir con los volúmenes `/data/uploads` y `/data/private` en Docker. La validación Docker/VPS del almacenamiento sigue pendiente (ver `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`).
+
 ## 1. Situación auditada
 
 Antes de Fase 9A:

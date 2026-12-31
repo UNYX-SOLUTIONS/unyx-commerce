@@ -5,5 +5,6 @@ import * as controller from "./auth.controller.js";
 export const authRouter = Router();
 
 authRouter.post("/login", controller.login);
+authRouter.post("/accept-admin-access", controller.acceptAdminAccess);
 authRouter.get("/me", requireAuth, controller.me);
 authRouter.post("/change-password", requireAuth, controller.changePassword);

@@ -7,6 +7,11 @@
 > Actualización Fase 3: validación real con Docker y primera integración del
 > Hero con el frontend de Pao Barzallo en `docs/VALIDACION_CMS_HERO_PAO.md`,
 > `docs/INVENTARIO_PAO_BARZALLO.md` y `docs/INTEGRACION_STOREFRONT_PAO.md`.
+>
+> Actualización Fase 9A.2 (2026-12-31): correcciones del despliegue real,
+> bootstrap/reset administrativo seguro y sesión/auditoría en
+> `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`. El documento maestro vigente
+> es `docs/UNYX_Commerce_Documento_Maestro_v0.16.md`.
 > Pendientes vigentes en `docs/BACKLOG.md`.
 
 ## Alcance entregado
@@ -131,3 +136,9 @@ seguimiento en `docs/BACKLOG.md`.
 - Documento maestro v0.15 y docs de despliegue VPS, instalación/actualizaciones, integración UNYX Storage y validación Docker real.
 - Nomenclatura definitiva: dev.commerce/api.dev.commerce y commerce/api.commerce (producción no activada).
 - Sin cambios en VPS, DNS, Traefik ni producción; esperando autorización y host de validación.
+
+## Actualización Fase 9B (2026-12-31)
+- Documento maestro v0.17, `GESTION_CLIENTES_MULTITENANT.md`, `APROVISIONAMIENTO_NUEVOS_CLIENTES.md`, `VALIDACION_FASE9B.md` y evidencias `docs/evidence/phase9b/`.
+- Panel SUPER_ADMIN completo para crear/editar clientes, sitios, módulos, administradores (enlace manual de activación/restablecimiento), credenciales Storefront y acceso a almacenamiento; estados vacíos y asistente 17 controles adaptado a módulos.
+- Validación local: backend 125/125, frontend 24/24, Pao 12/12, flujo limpio 16 pasos en base temporal sin seed (compra digital y reserva Sandbox), lint/type-check/build/prisma validate.
+- Pendiente no aprobado: E2E Playwright (dependencia/navegador no instalados en esta máquina) y actualización manual Docker/VPS con respaldo y migración 9B. No se modificó VPS, DNS, Traefik, Storage productivo ni Pao.

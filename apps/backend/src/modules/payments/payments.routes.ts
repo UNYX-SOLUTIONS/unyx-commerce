@@ -2,10 +2,11 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { requireAuth } from "../../middleware/auth.js";
 import { requireCmsPermission } from "../cms/authorization.js";
+import { requireSiteModule, requireStorefrontModule } from "../provisioning/siteModules.js";
 import * as controller from "./payments.controller.js";
 
 export const paymentsAdminRouter = Router();
-paymentsAdminRouter.use(requireAuth);
+paymentsAdminRouter.use(requireAuth, requireSiteModule("PAYMENTS"));
 const read = requireCmsPermission("cms:read");
 const finance = requireCmsPermission("cms:publish");
 paymentsAdminRouter.get("/providers", read, controller.adminProviders);
@@ -20,6 +21,7 @@ paymentsAdminRouter.post("/:id/reconcile", finance, controller.adminReconcile);
 
 export const paymentsStorefrontRouter = Router();
 const publicLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+paymentsStorefrontRouter.use("/:siteKey/orders", requireStorefrontModule("PAYMENTS"));
 paymentsStorefrontRouter.get("/:siteKey/orders/:orderNumber/payment-methods", publicLimiter, controller.publicPaymentMethods);
 paymentsStorefrontRouter.post("/:siteKey/orders/:orderNumber/payments", publicLimiter, controller.publicCreatePayment);
 paymentsStorefrontRouter.get("/:siteKey/orders/:orderNumber/payments/:paymentId", publicLimiter, controller.publicGetPayment);

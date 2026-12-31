@@ -2,10 +2,11 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { requireAuth } from "../../middleware/auth.js";
 import { requireCmsPermission } from "../cms/authorization.js";
+import { requireSiteModule, requireStorefrontModule } from "../provisioning/siteModules.js";
 import * as controller from "./portal.controller.js";
 
 export const portalAdminRouter = Router();
-portalAdminRouter.use(requireAuth);
+portalAdminRouter.use(requireAuth, requireSiteModule("BUYER_MANAGEMENT"));
 const read = requireCmsPermission("cms:read");
 const write = requireCmsPermission("cms:publish");
 import { listOrderFulfillment, adminResendFulfillment, adminRevokeGrant } from "./fulfillment.service.js";
@@ -20,6 +21,7 @@ portalAdminRouter.post("/orders/:id/fulfillment/:grantId/revoke", write, revoke)
 
 export const portalPublicRouter = Router();
 const limiter = rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false });
+portalPublicRouter.use(["/:siteKey/customers", "/:siteKey/account", "/:siteKey/downloads"], requireStorefrontModule("BUYER_MANAGEMENT"));
 portalPublicRouter.post("/:siteKey/customers/register", limiter, controller.register);
 portalPublicRouter.post("/:siteKey/customers/login", limiter, controller.login);
 portalPublicRouter.post("/:siteKey/customers/recover", limiter, controller.recover);

@@ -8,6 +8,7 @@ import { logger } from "./utils/logger.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { tenantsRouter } from "./modules/tenants/tenants.routes.js";
+import { provisioningRouter } from "./modules/provisioning/provisioning.routes.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import { pagesRouter } from "./modules/cms/pages.routes.js";
 import { mediaRouter } from "./modules/cms/media.routes.js";
@@ -75,6 +76,7 @@ const loginLimiter = rateLimit({
 app.use("/api/health", healthRouter);
 app.use("/api/auth/login", loginLimiter);
 app.use("/api/auth", authRouter);
+app.use("/api/tenants", provisioningRouter);
 app.use("/api/tenants", tenantsRouter);
 app.use("/api/dashboard", dashboardRouter);
 app.use("/api/uploads", publicUploadsRouter);

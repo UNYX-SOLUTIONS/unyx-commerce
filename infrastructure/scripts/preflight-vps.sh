@@ -4,6 +4,8 @@
 # Uso: ENV_FILE=/docker/unyx-commerce/.env.staging bash infrastructure/scripts/preflight-vps.sh
 
 set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/_env.sh"
 
 PROJECT_DIR="${PROJECT_DIR:-/docker/unyx-commerce}"
 ENV_FILE="${ENV_FILE:-$PROJECT_DIR/.env.staging}"
@@ -37,10 +39,7 @@ if command -v nproc >/dev/null 2>&1; then echo "CPUs: $(nproc)"; fi
 if command -v uptime >/dev/null 2>&1; then uptime; fi
 
 if [ -f "$ENV_FILE" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
+  if ! load_env_file "$ENV_FILE"; then echo "ERROR: no fue posible parsear $ENV_FILE de forma segura" >&2; exit 1; fi
   echo "--- Configuración de entorno (sin secretos) ---"
   echo "ENV_FILE=$ENV_FILE"
   echo "APP_ENV=${APP_ENV:-}"

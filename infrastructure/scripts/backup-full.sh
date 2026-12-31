@@ -7,6 +7,8 @@
 # Los secretos (.env*) NO se incluyen en el respaldo; gestiónalos en tu bóveda de secretos.
 
 set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/_env.sh"
 
 PROJECT_DIR="${PROJECT_DIR:-/docker/unyx-commerce}"
 ENV_FILE="${ENV_FILE:-$PROJECT_DIR/.env.production}"
@@ -19,10 +21,7 @@ if [ ! -f "$ENV_FILE" ]; then
   exit 1
 fi
 
-set -a
-# shellcheck disable=SC1090
-source "$ENV_FILE"
-set +a
+load_env_file "$ENV_FILE" || { echo "ERROR: no fue posible leer $ENV_FILE de forma segura" >&2; exit 1; }
 
 INSTANCE_NAME="${INSTANCE_NAME:-unyx-commerce}"
 DB_CONTAINER="${DB_CONTAINER:-$INSTANCE_NAME-db}"
@@ -30,7 +29,8 @@ UPLOADS_VOLUME="${UPLOADS_VOLUME:-$INSTANCE_NAME-uploads-data}"
 PRIVATE_VOLUME="${PRIVATE_VOLUME:-$INSTANCE_NAME-private-uploads-data}"
 
 for value in POSTGRES_USER POSTGRES_DB; do
-  if [ -z "${!value:-}" ]; then
+  actual="$(printenv "$value" 2>/dev/null || true)"
+  if [ -z "$actual" ]; then
     echo "ERROR: falta $value en $ENV_FILE" >&2
     exit 1
   fi
