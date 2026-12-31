@@ -7,13 +7,15 @@ dist/
 **/dist/
 .turbo/
 
-# Environment variables (never commit real secrets)
+# Environment variables (never commit real secrets; sí versionar plantillas *.example)
 .env
 .env.*
 !.env.example
+!.env.*.example
 **/.env
 **/.env.*
 !**/.env.example
+!**/.env.*.example
 
 # Logs
 logs/
