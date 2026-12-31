@@ -40,3 +40,4 @@ docker compose --env-file "$ENV_FILE" run --rm backend \
   pnpm --filter @unyx-commerce/backend exec prisma migrate status --schema prisma/schema.prisma
 
 echo "Migraciones aplicadas correctamente."
+

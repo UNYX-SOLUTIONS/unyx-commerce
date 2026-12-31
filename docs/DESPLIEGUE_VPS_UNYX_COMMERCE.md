@@ -1,0 +1,172 @@
+# Despliegue VPS — UNYX Commerce (desarrollo/staging primero)
+
+**Fecha:** 2026-12-31  
+**Referencias:** documento maestro v0.14, Fases 9A/9A.1, `unyx-storage` (S08) y convenciones Barbosa/UNYX Storage.  
+**Estado:** **PREPARADO — NO DESPLEGADO.** No se modificó el VPS, Traefik, DNS, contenedores, redes, volúmenes ni producción. **Se requiere autorización explícita antes de ejecutar cualquier comando de despliegue.**
+
+## 1. Resumen de auditoría previa
+
+### Repositorios revisados
+
+- `unyx-commerce`: Compose base/dev, Dockerfiles, nginx, worker, backups, healthchecks, storage abstraction, env examples.
+- `unyx-storage` (solo lectura, no modificado): `docker-compose.prod.yml`, `docker-compose.prod.db.yml`, `.env.production.example`, `docs/DEPLOYMENT.md`, `docs/PRODUCTION_RUNBOOK.md`, `docs/S08_BARBOSA_REFERENCE.md`, `docs/API.md`. Convenciones adoptadas:
+  - Compose con `name`, imágenes etiquetables para rollback, red externa `traefik` (`name: ${TRAEFIK_NETWORK:-traefik}`, `external: true`), labels `traefik.docker.network`, entrypoint/certresolver configurables, middlewares de cabeceras exclusivos, `restart: unless-stopped`, `init`, `no-new-privileges`, límites de recursos configurables, logs `json-file` rotados.
+  - Sin puertos publicados para web/API/DB; acceso solo por Traefik; PostgreSQL dedicado sin exposición.
+  - Migraciones manuales one-off; bootstrap administrativo explícito; actualización vía Git con respaldo, tag de imagen y rollback documentado.
+
+### Inspección SSH del VPS
+
+- En la máquina de desarrollo **no existe `~/.ssh` ni configuración/claves SSH** (`NO .ssh directory`); no hay host autorizado configurado. **No se realizó conexión SSH ni inspección del VPS.**
+- Antes de desplegar, ejecutar en el VPS (solo lectura) `infrastructure/scripts/preflight-vps.sh` y compartir la salida o autorizar acceso SSH de solo lectura. Comandos equivalentes:
+
+```bash
+docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}'
+docker network ls
+docker volume ls
+docker ps --format '{{.Names}}\t{{.Image}}' | grep -i traefik
+docker inspect <contenedor-traefik> --format '{{json .NetworkSettings.Networks}}'
+free -h; df -h; nproc; uptime
+ss -ltnp | grep -E ':80|:443|:3000|:3001|:4000|:5000|:5432' || true
+```
+
+- **Recursos disponibles, red Traefik real, entrypoint, certresolver y posibles colisiones quedan pendientes de esa inspección autorizada.**
+
+## 2. Servicios, redes, volúmenes y dominios que se crearían (PREVISUALIZACIÓN)
+
+### Servicios (desarrollo/staging; `INSTANCE_NAME=unyx-commerce`)
+
+| Servicio Compose | Contenedor | Imagen | Puertos host | Redes | Función |
+|---|---|---|---|---|---|
+| `frontend` | `unyx-commerce-frontend` | `unyx-commerce-frontend:<tag>` | **Ninguno** (solo Traefik) | `unyx-commerce-front`, `traefik` (externa) | Panel admin/nginx, proxy `/api` interno |
+| `backend` | `unyx-commerce-backend` | `unyx-commerce-backend:<tag>` | **Ninguno** | `unyx-commerce-front`, `unyx-commerce-back`, `traefik` | API Express/Prisma, health `/api/health/ready` |
+| `worker` | `unyx-commerce-worker` | misma imagen backend | **Ninguno** | `unyx-commerce-back` | Outbox/notificaciones/reservas + heartbeat |
+| `postgres` | `unyx-commerce-db` | `postgres:16-alpine` | **Ninguno** | `unyx-commerce-back` | PostgreSQL 16 dedicado, volumen exclusivo |
+
+Producción (`INSTANCE_NAME=unyx-commerce-prod`, `COMPOSE_PROJECT_NAME=unyx-commerce-prod`) usaría `unyx-commerce-prod-*`, redes/volúmenes `unyx-commerce-prod-*` y los mismos servicios, sin compartir nada con desarrollo. **No se desplegará producción en esta etapa.**
+
+### Redes
+
+- Se **reutiliza** la red externa de Traefik (`${TRAEFIK_NETWORK:-traefik}`), que debe existir y ser verificada. **No se crea ni modifica Traefik.**
+- Se crearían únicamente redes exclusivas del stack:
+  - `unyx-commerce-front` (`${INSTANCE_NAME}-front`).
+  - `unyx-commerce-back` (`${INSTANCE_NAME}-back`), privada para DB/backend/worker.
+
+### Volúmenes nuevos (desarrollo/staging)
+
+- `unyx-commerce-postgres-data` → `/var/lib/postgresql/data`.
+- `unyx-commerce-uploads-data` → `/data/uploads` (públicos locales/fallback y archivos no compatibles).
+- `unyx-commerce-private-uploads-data` → `/data/private` (privados locales/fallback).
+- No se eliminan ni reutilizan volúmenes existentes; UNYX Storage conserva los archivos compatibles en su bucket/proyecto, evitando duplicar almacenamiento en el VPS.
+
+### Dominios requeridos (nomenclatura definitiva)
+
+| Entorno | Panel admin | API backend |
+|---|---|---|
+| **Desarrollo/staging** | `dev.commerce.unyxsolutions.com` | `api.dev.commerce.unyxsolutions.com` |
+| **Producción (no activar)** | `commerce.unyxsolutions.com` | `api.commerce.unyxsolutions.com` |
+
+- DNS A/AAAA de los dominios de desarrollo debe ser autorizado/creado antes de que Traefik emita certificados; **no se modificó DNS**.
+- Storefront Pao de desarrollo: dominio pendiente de definición/autorización (`STOREFRONT_DOMAIN` vacío en `.env.staging.example`); no se cambia la conexión demo actual.
+
+### Variables pendientes en el VPS (`.env.staging` local, chmod 600)
+
+- `POSTGRES_PASSWORD`, `JWT_SECRET`, `PAYMENT_ENCRYPTION_KEY` (generar con `generate-env-secrets.sh` u `openssl rand -hex`).
+- `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT`, `TRAEFIK_CERTRESOLVER` verificados en VPS.
+- `VITE_PAO_PREVIEW_URL` y `STOREFRONT_*` cuando se autorice dominio Pao de desarrollo.
+- SMTP de pruebas (`SMTP_ALLOWED_HOSTS`) autorizado; Sandbox permitido en staging; sin correos externos no autorizados.
+- API Key de UNYX Storage para proyecto de pruebas (se configura cifrada desde el panel, no en `.env` idealmente).
+- No se requieren contraseñas de seed para usuarios; el SUPER_ADMIN se crea vía CLI con prompt oculto.
+
+## 3. Riesgos identificados
+
+| Riesgo | Mitigación preparada |
+|---|---|
+| Colisión con contenedores/redes/volúmenes/routers de UNYX Storage u otros stacks | Prefijos exclusivos `unyx-commerce-*` / `unyx-commerce-prod-*`, preflight de solo lectura y verificación de labels |
+| Red/certresolver reales distintos a `traefik`/`websecure`/`letsencrypt` | Variables configurables `TRAEFIK_*`; verificación obligatoria antes de desplegar |
+| Certificados TLS de subdominios anidados | Routers con `Host(...)` explícito por host; ACME por router; DNS A/AAAA autorizado; verificación post-TLS |
+| Escrituras en bucket productivo de UNYX Storage | No usar `storage-api.unyxsolutions.com`/bucket productivo sin aprobación; solicitar proyecto de pruebas exclusivo/API Key con scopes mínimos; credenciales cifradas por sitio |
+| Secretos en Git/logs/imágenes | `.env.*` ignorados, `.dockerignore` excluye env, `generate-env-secrets.sh` no imprime valores, logs redactados, bootstrap sin contraseña por defecto |
+| Migraciones irreversibles en rollback de imagen | Respaldo completo antes de actualizar; rollback de aplicación no revierte migraciones; restauración en base aislada documentada |
+| Semilla de desarrollo en VPS | `install-vps.sh` no ejecuta seed por defecto; `RUN_CONTENT_SEED=true` prohibido en producción; seed sin usuarios/contraseñas por defecto fuera de desarrollo |
+| Acceso público a PostgreSQL/Mailpit/worker | DB y worker sin puertos/red privada; Mailpit solo en compose dev local y no incluido en VPS |
+| Falta de validación Docker real | Declarada pendiente en `VALIDACION_DOCKER_REAL.md`; no se declara aprobada hasta ejecutar en host autorizado |
+
+## 4. Comandos exactos para el PRIMER despliegue en VPS (ESPERANDO AUTORIZACIÓN)
+
+> Ejecutar **solo** después de autorizar el despliegue y confirmar DNS/Traefik/recursos. Sustituir `<URL_REPO_UNYX_COMMERCE>` por el repositorio autorizado.
+
+```bash
+# 1) Preparar directorio y código (sin tocar otros stacks)
+sudo mkdir -p /docker/unyx-commerce
+sudo chown "$USER":"$USER" /docker/unyx-commerce
+cd /docker/unyx-commerce
+git clone <URL_REPO_UNYX_COMMERCE> .
+
+# 2) Preflight de solo lectura: recursos, Traefik, redes, volúmenes y colisiones
+bash infrastructure/scripts/preflight-vps.sh
+
+# 3) Crear entorno local del VPS y generar secretos (no imprime valores)
+cp .env.staging.example .env.staging
+chmod 600 .env.staging
+# Editar dominios/Traefik/SMTP/STORAGE y cualquier variable pendiente:
+nano .env.staging
+bash infrastructure/scripts/generate-env-secrets.sh .env.staging
+
+# 4) Verificar Traefik/red real (NO asumir valores)
+#   docker ps --format '{{.Names}}\t{{.Image}}' | grep -i traefik
+#   docker inspect <traefik> --format '{{json .NetworkSettings.Networks}}'
+# Ajustar en .env.staging: TRAEFIK_NETWORK, TRAEFIK_ENTRYPOINT, TRAEFIK_CERTRESOLVER
+
+# 5) Instalación inicial idempotente (build, DB, migraciones, bootstrap seguro, arranque, healthchecks)
+PROJECT_DIR=/docker/unyx-commerce ENV_FILE=/docker/unyx-commerce/.env.staging \
+  bash infrastructure/scripts/install-vps.sh
+
+# 6) (Opcional staging/desarrollo, tras bootstrap) cargar contenido Pao de pruebas sin usuarios por defecto:
+#    Añadir RUN_CONTENT_SEED=true al comando anterior (NUNCA en producción).
+
+# 7) Configurar UNYX Storage para el sitio Pao (solo con autorización y proyecto de pruebas):
+#    - Verificar servicio existente: curl -fsS https://storage-api.unyxsolutions.com/health
+#    - Crear/reutilizar proyecto EXCLUSIVO de pruebas UNYX Commerce (previa aprobación si el bucket es productivo)
+#    - Crear API Key con scopes mínimos: files:upload, files:read, files:list, storage:stats
+#    - Iniciar sesión superadmin en https://dev.commerce.unyxsolutions.com
+#    - Configuración → Almacenamiento: UNYX Storage, projectId/nombre, API Key; Probar conexión
+#    - No usar archivos reales ni proyectos de otros clientes en pruebas.
+
+# 8) Verificaciones post-despliegue
+docker compose --env-file .env.staging ps
+docker inspect --format '{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \
+  unyx-commerce-frontend unyx-commerce-backend unyx-commerce-worker unyx-commerce-db
+curl -fsS https://api.dev.commerce.unyxsolutions.com/api/health/ready
+curl -fsSI https://dev.commerce.unyxsolutions.com/
+```
+
+## 5. Procedimiento de actualización (Git) y rollback
+
+- Usar `infrastructure/scripts/update-git.sh` (ver `docs/INSTALACION_Y_ACTUALIZACIONES.md`). Requiere `CONFIRM_UPDATE=APPLY`, árbol Git sin cambios locales versionados, respaldo previo, `git fetch/pull --ff-only`, nueva etiqueta de imagen, build, migraciones controladas, `up -d` sin `down -v`, verificación de salud y registro `.deployed-version`.
+- Rollback de aplicación: fijar `UNYX_COMMERCE_IMAGE_TAG=<tag-anterior>` en `.env` y `docker compose --env-file ... up -d --no-build`; **no revierte migraciones**; si el esquema es incompatible, restaurar respaldo verificado en base/entorno aislado (ver `docs/INSTALACION_Y_ACTUALIZACIONES.md`).
+- Nunca usar `docker compose down -v`, `docker system prune` global ni borrar volúmenes.
+
+## 6. Preparación Pao Barzallo para staging
+
+- El frontend Pao sigue siendo independiente. Se añadieron plantillas en su repo: `.env.development.example` y `.env.production.example` con:
+  - `VITE_UNYX_API_URL=https://api.dev.commerce.unyxsolutions.com/api`
+  - `VITE_UNYX_SITE_KEY=pao-barzallo`
+  - `VITE_UNYX_PREVIEW_ORIGINS=https://dev.commerce.unyxsolutions.com`
+  - `VITE_UNYX_PAGE_SLUG=inicio`
+- No se modificó la conexión de la web demo actual ni su diseño; no se desplegó una instancia Pao de desarrollo todavía.
+- Cuando se autorice el dominio del frontend Pao de desarrollo: definir `STOREFRONT_DOMAIN`/`STOREFRONT_ALLOWED_ORIGINS`/`STOREFRONT_PUBLIC_URL` y `VITE_PAO_PREVIEW_URL` en `.env.staging` (y rebuild del frontend admin si cambia la URL de preview), y compilar Pao con su `.env.development`.
+- Validación funcional Pao pendiente de ejecutarse en staging: inicio, Sobre mí, Asesorías, Shop, productos digitales, carrito, checkout Sandbox, reservas, portal del comprador y descargas (ver `docs/VALIDACION_DOCKER_REAL.md`).
+
+## 7. Checklist de despliegue (estado real)
+
+| Ítem | Estado |
+|---|---|
+| Auditoría de repositorios y convenciones UNYX Storage | Hecho (solo lectura) |
+| Inspección SSH VPS (contenedores/redes/volúmenes/recursos/Traefik) | **Pendiente: sin acceso SSH autorizado/configurado** |
+| Compose final, Traefik externo, dominios definitivos, env examples | Preparado y revisado estáticamente |
+| Scripts preflight/install/update/backup/generate-secrets | Preparados (no ejecutados contra VPS) |
+| Autorización para desplegar desarrollo | **Pendiente** |
+| DNS dev.commerce / api.dev.commerce | **No creado; requiere autorización** |
+| Proyecto/API Key de pruebas UNYX Storage | **Pendiente de autorización/aprobación** |
+| Validación Docker real, persistencia, restauración y E2E | **Pendiente en host autorizado con Docker** |
+| Producción | **No activar** |

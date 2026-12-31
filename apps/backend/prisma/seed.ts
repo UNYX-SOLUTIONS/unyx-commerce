@@ -102,26 +102,24 @@ async function ensurePaoHeroAsset(tenantId: string, siteId: string) {
 }
 
 async function main() {
-  const superAdminPassword = process.env.SEED_SUPERADMIN_PASSWORD || "CommerceAdmin123!";
-  const clientAdminPassword = process.env.SEED_CLIENT_ADMIN_PASSWORD || "PaoBarzallo123!";
-
-  const superAdminHash = await bcrypt.hash(superAdminPassword, 10);
-
-  const superAdmin = await prisma.user.upsert({
-    where: { email: "superadmin@unyxsolutions.com" },
-    update: {
-      name: "Superadministrador UNYX",
-      role: "SUPER_ADMIN",
-      active: true,
-      tenantId: null,
-    },
-    create: {
-      email: "superadmin@unyxsolutions.com",
-      passwordHash: superAdminHash,
-      name: "Superadministrador UNYX",
-      role: "SUPER_ADMIN",
-    },
-  });
+  const seedDevUsers = process.env.APP_ENV === "development";
+  let superAdmin;
+  if (seedDevUsers) {
+    const superAdminPassword = process.env.SEED_SUPERADMIN_PASSWORD;
+    if (!superAdminPassword) throw new Error("SEED_SUPERADMIN_PASSWORD es obligatorio en desarrollo; no se usan contraseñas por defecto");
+    const superAdminHash = await bcrypt.hash(superAdminPassword, 10);
+    superAdmin = await prisma.user.upsert({
+      where: { email: "superadmin@unyxsolutions.com" },
+      update: { name: "Superadministrador UNYX", role: "SUPER_ADMIN", active: true, tenantId: null },
+      create: { email: "superadmin@unyxsolutions.com", passwordHash: superAdminHash, name: "Superadministrador UNYX", role: "SUPER_ADMIN" },
+    });
+  } else {
+    const existingSuperAdmin = await prisma.user.findFirst({ where: { role: "SUPER_ADMIN", active: true } });
+    if (!existingSuperAdmin) {
+      throw new Error("No existe SUPER_ADMIN. Ejecuta primero el CLI de bootstrap seguro (apps/backend/dist/cli/bootstrap-admin.js --confirm) antes de cualquier seed de contenido.");
+    }
+    superAdmin = existingSuperAdmin;
+  }
 
   const paoTenant = await prisma.tenant.upsert({
     where: { slug: "pao-barzallo" },
@@ -167,24 +165,16 @@ async function main() {
     });
   }
 
-  const clientAdminHash = await bcrypt.hash(clientAdminPassword, 10);
-
-  await prisma.user.upsert({
-    where: { email: "admin@pao-barzallo.demo" },
-    update: {
-      name: "Administrador Pao Barzallo",
-      role: "CLIENT_ADMIN",
-      active: true,
-      tenantId: paoTenant.id,
-    },
-    create: {
-      email: "admin@pao-barzallo.demo",
-      passwordHash: clientAdminHash,
-      name: "Administrador Pao Barzallo",
-      role: "CLIENT_ADMIN",
-      tenantId: paoTenant.id,
-    },
-  });
+  if (seedDevUsers) {
+    const clientAdminPassword = process.env.SEED_CLIENT_ADMIN_PASSWORD;
+    if (!clientAdminPassword) throw new Error("SEED_CLIENT_ADMIN_PASSWORD es obligatorio en desarrollo; no se usan contraseñas por defecto");
+    const clientAdminHash = await bcrypt.hash(clientAdminPassword, 10);
+    await prisma.user.upsert({
+      where: { email: "admin@pao-barzallo.demo" },
+      update: { name: "Administrador Pao Barzallo", role: "CLIENT_ADMIN", active: true, tenantId: paoTenant.id },
+      create: { email: "admin@pao-barzallo.demo", passwordHash: clientAdminHash, name: "Administrador Pao Barzallo", role: "CLIENT_ADMIN", tenantId: paoTenant.id },
+    });
+  }
 
   await prisma.theme.upsert({
     where: { siteId: paoSite.id },

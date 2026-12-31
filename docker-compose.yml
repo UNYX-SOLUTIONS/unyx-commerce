@@ -1,3 +1,11 @@
+name: ${COMPOSE_PROJECT_NAME:-unyx-commerce}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "${LOG_MAX_SIZE:-10m}"
+    max-file: "${LOG_MAX_FILE:-5}"
+
 services:
   frontend:
     build:
@@ -7,7 +15,8 @@ services:
         VITE_API_URL: ${VITE_API_URL:-/api}
         VITE_APP_NAME: ${VITE_APP_NAME:-UNYX Commerce}
         VITE_PAO_PREVIEW_URL: ${VITE_PAO_PREVIEW_URL:-}
-    container_name: unyx-commerce-frontend
+    image: ${INSTANCE_NAME:-unyx-commerce}-frontend:${UNYX_COMMERCE_IMAGE_TAG:-latest}
+    container_name: ${INSTANCE_NAME:-unyx-commerce}-frontend
     restart: unless-stopped
     init: true
     security_opt:
@@ -16,38 +25,45 @@ services:
       backend:
         condition: service_healthy
     networks:
-      - commerce-front
-    ports:
-      - "127.0.0.1:${COMMERCE_HTTP_PORT:-8090}:80"
+      - unyx-commerce-front
+      - traefik
+    # Sin puertos publicados en staging/producción: acceso exclusivo por Traefik.
     labels:
       - "traefik.enable=true"
-      - "traefik.docker.network=unyx-commerce-front"
-      - "traefik.http.routers.unyx-commerce-admin.rule=Host(`${ADMIN_DOMAIN:-commerce-staging.unyxsolutions.com}`)"
-      - "traefik.http.routers.unyx-commerce-admin.entrypoints=websecure"
-      - "traefik.http.routers.unyx-commerce-admin.tls=true"
-      - "traefik.http.routers.unyx-commerce-admin.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
-      - "traefik.http.routers.unyx-commerce-admin.service=unyx-commerce-admin"
-      - "traefik.http.services.unyx-commerce-admin.loadbalancer.server.port=80"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-admin.rule=Host(`${ADMIN_DOMAIN:-dev.commerce.unyxsolutions.com}`)"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-admin.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-admin.tls=true"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-admin.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-admin.middlewares=${INSTANCE_NAME:-unyx-commerce}-admin-security@docker"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-admin.service=${INSTANCE_NAME:-unyx-commerce}-admin"
+      - "traefik.http.services.${INSTANCE_NAME:-unyx-commerce}-admin.loadbalancer.server.port=80"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-admin-security.headers.stsSeconds=31536000"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-admin-security.headers.stsIncludeSubdomains=true"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-admin-security.headers.forceSTSHeader=true"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-admin-security.headers.contentTypeNosniff=true"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-admin-security.headers.frameDeny=true"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-admin-security.headers.referrerPolicy=strict-origin-when-cross-origin"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 15s
-    logging: &default-logging
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
-    mem_limit: 256m
-    cpus: 0.50
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          memory: ${FRONTEND_MEMORY_LIMIT:-256M}
+          cpus: "${FRONTEND_CPUS:-0.5}"
     stop_grace_period: 20s
 
   backend:
     build:
       context: .
       dockerfile: apps/backend/Dockerfile
-    container_name: unyx-commerce-backend
+    image: ${INSTANCE_NAME:-unyx-commerce}-backend:${UNYX_COMMERCE_IMAGE_TAG:-latest}
+    container_name: ${INSTANCE_NAME:-unyx-commerce}-backend
     restart: unless-stopped
     init: true
     security_opt:
@@ -55,12 +71,12 @@ services:
     environment:
       PORT: 3000
       NODE_ENV: production
-      APP_ENV: ${APP_ENV:-production}
-      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-}
-      API_DOMAIN: ${API_DOMAIN:-}
+      APP_ENV: ${APP_ENV:-staging}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-dev.commerce.unyxsolutions.com}
+      API_DOMAIN: ${API_DOMAIN:-api.dev.commerce.unyxsolutions.com}
       STOREFRONT_DOMAIN: ${STOREFRONT_DOMAIN:-}
       STOREFRONT_ALLOWED_ORIGINS: ${STOREFRONT_ALLOWED_ORIGINS:-}
-      APP_VERSION: ${APP_VERSION:-0.1.0}
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       JWT_SECRET: ${JWT_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN}
@@ -69,15 +85,13 @@ services:
       TZ: ${TZ:-America/Guayaquil}
       UPLOAD_DIR: /data/uploads
       PRIVATE_UPLOAD_DIR: /data/private
-      PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-false}
+      PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-true}
       PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY}
-      NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-false}
+      NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-true}
       SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-}
-      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://commerce.unyxsolutions.com}
+      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://dev.commerce.unyxsolutions.com}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
       BOOKING_HOLD_TTL_MINUTES: ${BOOKING_HOLD_TTL_MINUTES:-15}
-      SEED_SUPERADMIN_PASSWORD: ${SEED_SUPERADMIN_PASSWORD:-}
-      SEED_CLIENT_ADMIN_PASSWORD: ${SEED_CLIENT_ADMIN_PASSWORD:-}
       STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
       STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
       STORAGE_S3_REGION: ${STORAGE_S3_REGION:-us-east-1}
@@ -96,33 +110,45 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - commerce-front
-      - commerce-back
+      - unyx-commerce-front
+      - unyx-commerce-back
+      - traefik
     labels:
       - "traefik.enable=true"
-      - "traefik.docker.network=unyx-commerce-front"
-      - "traefik.http.routers.unyx-commerce-api.rule=Host(`${API_DOMAIN:-commerce-api-staging.unyxsolutions.com}`)"
-      - "traefik.http.routers.unyx-commerce-api.entrypoints=websecure"
-      - "traefik.http.routers.unyx-commerce-api.tls=true"
-      - "traefik.http.routers.unyx-commerce-api.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
-      - "traefik.http.routers.unyx-commerce-api.service=unyx-commerce-api"
-      - "traefik.http.services.unyx-commerce-api.loadbalancer.server.port=3000"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-api.rule=Host(`${API_DOMAIN:-api.dev.commerce.unyxsolutions.com}`)"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-api.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-api.tls=true"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-api.middlewares=${INSTANCE_NAME:-unyx-commerce}-api-security@docker"
+      - "traefik.http.routers.${INSTANCE_NAME:-unyx-commerce}-api.service=${INSTANCE_NAME:-unyx-commerce}-api"
+      - "traefik.http.services.${INSTANCE_NAME:-unyx-commerce}-api.loadbalancer.server.port=3000"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-api-security.headers.stsSeconds=31536000"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-api-security.headers.stsIncludeSubdomains=true"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-api-security.headers.forceSTSHeader=true"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-api-security.headers.contentTypeNosniff=true"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-api-security.headers.frameDeny=true"
+      - "traefik.http.middlewares.${INSTANCE_NAME:-unyx-commerce}-api-security.headers.referrerPolicy=strict-origin-when-cross-origin"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health/ready >/dev/null || exit 1"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 30s
     logging: *default-logging
-    mem_limit: 512m
-    cpus: 1.0
+    deploy:
+      resources:
+        limits:
+          memory: ${BACKEND_MEMORY_LIMIT:-512M}
+          cpus: "${BACKEND_CPUS:-1.0}"
     stop_grace_period: 30s
 
   worker:
     build:
       context: .
       dockerfile: apps/backend/Dockerfile
-    container_name: unyx-commerce-worker
+    image: ${INSTANCE_NAME:-unyx-commerce}-backend:${UNYX_COMMERCE_IMAGE_TAG:-latest}
+    container_name: ${INSTANCE_NAME:-unyx-commerce}-worker
     restart: unless-stopped
     init: true
     security_opt:
@@ -130,7 +156,7 @@ services:
     command: ["sh", "-c", "pnpm --filter @unyx-commerce/backend worker"]
     environment:
       NODE_ENV: production
-      APP_ENV: ${APP_ENV:-production}
+      APP_ENV: ${APP_ENV:-staging}
       TZ: ${TZ:-America/Guayaquil}
       APP_VERSION: ${APP_VERSION:-0.1.0}
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
@@ -148,12 +174,13 @@ services:
       UNYX_STORAGE_API_URL: ${UNYX_STORAGE_API_URL:-}
       UNYX_STORAGE_API_KEY: ${UNYX_STORAGE_API_KEY:-}
       UNYX_STORAGE_TIMEOUT_MS: ${UNYX_STORAGE_TIMEOUT_MS:-15000}
-      PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-false}
+      PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-true}
       PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY}
-      NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-false}
+      NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-true}
       SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-}
-      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://commerce.unyxsolutions.com}
+      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://dev.commerce.unyxsolutions.com}
       WORKER_POLL_MS: ${WORKER_POLL_MS:-2000}
+      WORKER_HEALTH_MAX_AGE_SECONDS: ${WORKER_HEALTH_MAX_AGE_SECONDS:-45}
       BOOKING_HOLD_TTL_MINUTES: ${BOOKING_HOLD_TTL_MINUTES:-15}
     volumes:
       - uploads_data:/data/uploads
@@ -164,21 +191,24 @@ services:
       backend:
         condition: service_healthy
     networks:
-      - commerce-back
+      - unyx-commerce-back
     healthcheck:
-      test: ["CMD-SHELL", "kill -0 1"]
+      test: ["CMD", "node", "apps/backend/dist/worker/healthcheck.js"]
       interval: 30s
-      timeout: 5s
+      timeout: 10s
       retries: 3
-      start_period: 20s
+      start_period: 25s
     logging: *default-logging
-    mem_limit: 384m
-    cpus: 0.75
+    deploy:
+      resources:
+        limits:
+          memory: ${WORKER_MEMORY_LIMIT:-384M}
+          cpus: "${WORKER_CPUS:-0.75}"
     stop_grace_period: 30s
 
   postgres:
     image: postgres:16-alpine
-    container_name: unyx-commerce-db
+    container_name: ${INSTANCE_NAME:-unyx-commerce}-db
     restart: unless-stopped
     init: true
     security_opt:
@@ -191,8 +221,8 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
-      - commerce-back
-    # Sin puertos publicados: PostgreSQL solo es accesible por la red interna.
+      - unyx-commerce-back
+    # Sin puertos publicados: PostgreSQL solo es accesible por la red privada.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
@@ -200,20 +230,26 @@ services:
       retries: 10
       start_period: 10s
     logging: *default-logging
-    mem_limit: 512m
-    cpus: 1.0
+    deploy:
+      resources:
+        limits:
+          memory: ${DB_MEMORY_LIMIT:-512M}
+          cpus: "${DB_CPUS:-1.0}"
     stop_grace_period: 60s
 
 networks:
-  commerce-front:
-    name: unyx-commerce-front
-  commerce-back:
-    name: unyx-commerce-back
+  unyx-commerce-front:
+    name: ${INSTANCE_NAME:-unyx-commerce}-front
+  unyx-commerce-back:
+    name: ${INSTANCE_NAME:-unyx-commerce}-back
+  traefik:
+    name: ${TRAEFIK_NETWORK:-traefik}
+    external: true
 
 volumes:
   postgres_data:
-    name: unyx_commerce_postgres_data
+    name: ${INSTANCE_NAME:-unyx-commerce}-postgres-data
   uploads_data:
-    name: unyx_commerce_uploads_data
+    name: ${INSTANCE_NAME:-unyx-commerce}-uploads-data
   private_uploads_data:
-    name: unyx_commerce_private_uploads_data
+    name: ${INSTANCE_NAME:-unyx-commerce}-private-uploads-data

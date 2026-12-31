@@ -77,7 +77,7 @@ Requisitos evaluados contra el contrato real:
 
 Globales backend (sin secretos):
 
-- `UNYX_STORAGE_API_URL` (p. ej. `https://storage-api-staging.unyxsolutions.com`; HTTPS obligatorio en producción)
+- `UNYX_STORAGE_API_URL` (servicio desplegado en el VPS: `https://storage-api.unyxsolutions.com`, verificar `health`/`ready`/`info`; HTTPS obligatorio en producción)
 - `UNYX_STORAGE_TIMEOUT_MS` (default 15000)
 - `UNYX_STORAGE_API_KEY` (fallback opcional de entorno; la configuración recomendada es API Key cifrada por sitio en `StorageConfiguration`)
 - `STORAGE_PROVIDER=unyx` como proveedor global por defecto si no existe configuración por sitio (requiere URL; privados globales caen a local por defecto)
@@ -90,3 +90,28 @@ Por sitio, desde **Configuración → Almacenamiento** (solo superadmin): provee
 - **Pruebas de integración** (`tests/storage.integration.test.ts`): configuración cifrada por sitio, prueba de conexión, aislamiento entre dos proyectos/tenants, PDF privado, rechazo ZIP privado, migración dry-run/run/rollback, checksums, duplicados, reintentos, permisos HTTP superadmin/cliente.
 - **Pendiente real:** no hay instancia local de UNYX Storage en ejecución ni credenciales de un proyecto de pruebas autorizado; no se probó contra el servicio desplegado ni contra Cloudflare R2. No se usó ni tocó el bucket productivo. Se requiere URL del ambiente de pruebas y API Key de un proyecto de pruebas autorizado para validar de extremo a extremo.
 - **Docker:** sigue bloqueado en esta máquina (ver `VALIDACION_DOCKER_FASE9A_1.md`); no se sustituyó la validación Docker por pruebas locales.
+
+## 7. Conexión con UNYX Storage desplegado en el VPS (Fase 9A.2 / preparación de despliegue)
+
+- **Reutilizar el servicio existente** `unyx-storage` ya desplegado (API esperada `https://storage-api.unyxsolutions.com`). **No crear una segunda instancia de UNYX Storage, otro Traefik ni otro bucket R2 innecesario.**
+- Verificación de solo lectura antes de integrar:
+  ```bash
+  curl -fsS https://storage-api.unyxsolutions.com/health
+  curl -fsS https://storage-api.unyxsolutions.com/ready
+  curl -fsS https://storage-api.unyxsolutions.com/api/v1/info
+  ```
+- **Confirmar con el administrador del VPS si el servicio desplegado usa el bucket productivo** (`unyx-storage-prod`). Si es así, **solicitar aprobación explícita antes de cualquier escritura**, incluso en un proyecto de pruebas. No tocar R2 productivo ni proyectos de otros clientes.
+- Crear/reutilizar un **proyecto exclusivo de pruebas para UNYX Commerce** (solo con autorización) y una **API Key con scopes mínimos**: `files:upload`, `files:read`, `files:list`, `storage:stats`; añadir `files:delete` solo si se autoriza limpieza de archivos de prueba. La API Key se muestra una sola vez en UNYX Storage; no imprimirla ni guardarla en Git/logs.
+- En UNYX Commerce (staging/dev), iniciar sesión como SUPER_ADMIN y configurar **Configuración → Almacenamiento**:
+  - Proveedor público: `UNYX Storage (Cloudflare R2)`; proveedor privado: `Local persistente` inicialmente (o `UNYX Storage` solo si se decide PDF privado y el proyecto de pruebas lo permite).
+  - `projectId` (UUID del proyecto UNYX Storage) y nombre; API Key en el campo seguro (se cifra en `StorageConfiguration` con `PAYMENT_ENCRYPTION_KEY`).
+  - Pulsar **Probar conexión** y verificar `project_id`, estadísticas, cuota y archivos.
+- Variables backend ya preparadas: `STORAGE_PROVIDER=unyx`, `UNYX_STORAGE_API_URL=https://storage-api.unyxsolutions.com`, `UNYX_STORAGE_TIMEOUT_MS=15000`; no colocar API Keys en el frontend.
+- Validación de integración real (pendiente de autorización/proyecto de pruebas):
+  1. Subir una imagen ficticia (categoría `catalog`, original conservado) y verificar optimización/estadísticas.
+  2. Descargar imagen desde Commerce y verificar integridad visual/checksum original reportado.
+  3. Subir PDF privado (`general_document`, PRIVATE) y descargarlo **solo** mediante DownloadGrant/DownloadToken de Commerce; verificar SHA-256.
+  4. Confirmar aislamiento: un sitio con otra API Key/proyecto no accede al archivo.
+  5. Simular fallo temporal y verificar errores claros sin pérdida de archivos.
+  6. Migración local→UNYX solo con archivos ficticios: dry-run, run, rollback; conservar originales locales.
+- **No se ejecutaron escrituras en UNYX Storage real ni se creó proyecto/API Key en esta fase**; la máquina actual no tiene Docker ni acceso SSH autorizado al VPS y no se proporcionó credencial de proyecto de pruebas. Ver `docs/DESPLIEGUE_VPS_UNYX_COMMERCE.md` y `docs/VALIDACION_DOCKER_REAL.md`.

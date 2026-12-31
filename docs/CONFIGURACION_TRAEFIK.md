@@ -1,100 +1,87 @@
-# Configuración Traefik — UNYX Commerce
+# Configuración Traefik — UNYX Commerce (nomenclatura definitiva)
 
-**Objetivo:** reutilizar el Traefik existente del VPS sin instalar un segundo proxy ni alterar otros servicios. Este documento prepara la configuración; no se aplicó en el VPS ni se modificó DNS.
+**Objetivo:** reutilizar el Traefik existente del VPS de UNYX Solutions sin instalar un segundo Traefik ni modificar otros servicios. **Este documento es preparación: no se modificó el VPS, Traefik, DNS ni producción.**
 
-## 1. Red compartida
+## 1. Nomenclatura definitiva de dominios
 
-El stack define redes con nombre:
+| Entorno | Panel administrativo | Backend API |
+|---|---|---|
+| **Desarrollo / staging VPS** | `https://dev.commerce.unyxsolutions.com` | `https://api.dev.commerce.unyxsolutions.com` |
+| **Producción (preparada, NO activar)** | `https://commerce.unyxsolutions.com` | `https://api.commerce.unyxsolutions.com` |
 
-- `unyx-commerce-front`: expuesta al proxy (frontend y backend).
-- `unyx-commerce-back`: privada para PostgreSQL, backend y worker (PostgreSQL y worker no están en `front`).
+Variables:
 
-El Traefik existente debe poder alcanzar `unyx-commerce-front`. Verificar primero:
+- Desarrollo/staging (`.env.staging`): `APP_ENV=staging`, `INSTANCE_NAME=unyx-commerce`, `COMPOSE_PROJECT_NAME=unyx-commerce`, `ADMIN_DOMAIN=dev.commerce.unyxsolutions.com`, `API_DOMAIN=api.dev.commerce.unyxsolutions.com`, `CORS_ORIGIN=https://dev.commerce.unyxsolutions.com`.
+- Producción (`.env.production`, no desplegar): `APP_ENV=production`, `INSTANCE_NAME=unyx-commerce-prod`, `COMPOSE_PROJECT_NAME=unyx-commerce-prod`, `ADMIN_DOMAIN=commerce.unyxsolutions.com`, `API_DOMAIN=api.commerce.unyxsolutions.com`, `CORS_ORIGIN=https://commerce.unyxsolutions.com`.
+- Storefront Pao: dominio pendiente de autorización en desarrollo; en producción se configura `STOREFRONT_DOMAIN`/`STOREFRONT_ALLOWED_ORIGINS` con el dominio real autorizado.
+
+## 2. Red Traefik existente
+
+Siguiendo la convención verificada en UNYX Storage/Barbosa:
+
+- Red externa declarada en `docker-compose.yml`: `traefik` con `name: ${TRAEFIK_NETWORK:-traefik}`, `external: true`.
+- `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT` (default `websecure`) y `TRAEFIK_CERTRESOLVER` (default `letsencrypt`) **deben verificarse en el VPS antes de desplegar**. No se asumen valores reales.
 
 ```bash
 docker ps --format '{{.Names}}\t{{.Image}}\t{{.Networks}}' | grep -i traefik
-docker network inspect unyx-commerce-front 2>/dev/null || true
+docker inspect <contenedor-traefik> --format '{{json .NetworkSettings.Networks}}'
+docker network ls
 ```
 
-Si Traefik usa otra red (por ejemplo `traefik-public`), **no recrear la red a ciegas**: opciones seguras son añadir el servicio a esa red existente y ajustar `traefik.docker.network` en labels, o conectar Traefik a `unyx-commerce-front` con autorización del administrador del VPS. No se ejecutó ningún cambio.
+Si Traefik usa otra red (p. ej. `traefik-public`), configurar `TRAEFIK_NETWORK` con el nombre real. No crear otra red `traefik` si ya existe ni conectar Traefik a redes nuevas sin autorización. Caso `network_mode: host`: usar la red externa de servicio real verificada (como documenta UNYX Storage).
 
-## 2. Routers y labels preparados
+## 3. Routers y labels
 
-`docker-compose.yml` incluye:
+`docker-compose.yml` define labels exclusivos con prefijo `${INSTANCE_NAME}`:
 
-**Frontend/admin (`unyx-commerce-frontend`):**
+- Desarrollo/staging (`INSTANCE_NAME=unyx-commerce`):
+  - Router admin: `unyx-commerce-admin` → `unyx-commerce-frontend:80`, regla `Host(dev.commerce.unyxsolutions.com)`.
+  - Router API: `unyx-commerce-api` → `unyx-commerce-backend:3000`, regla `Host(api.dev.commerce.unyxsolutions.com)`.
+  - Middlewares: `unyx-commerce-admin-security`, `unyx-commerce-api-security` (HSTS, nosniff, frameDeny, XSS, referrerPolicy, forceSTS).
+- Producción (`INSTANCE_NAME=unyx-commerce-prod`): mismos labels con prefijo `unyx-commerce-prod-*` y dominios `commerce.unyxsolutions.com` / `api.commerce.unyxsolutions.com`, evitando colisión de routers en el mismo Traefik.
 
-```yaml
-labels:
-  - "traefik.enable=true"
-  - "traefik.docker.network=unyx-commerce-front"
-  - "traefik.http.routers.unyx-commerce-admin.rule=Host(`${ADMIN_DOMAIN}`)"
-  - "traefik.http.routers.unyx-commerce-admin.entrypoints=websecure"
-  - "traefik.http.routers.unyx-commerce-admin.tls=true"
-  - "traefik.http.routers.unyx-commerce-admin.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
-  - "traefik.http.routers.unyx-commerce-admin.service=unyx-commerce-admin"
-  - "traefik.http.services.unyx-commerce-admin.loadbalancer.server.port=80"
-```
+Cada servicio incluye `traefik.docker.network=${TRAEFIK_NETWORK:-traefik}`, `entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}`, `tls=true`, `tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}`. Frontend y backend están en la red externa `traefik`; PostgreSQL y worker **no**.
 
-**Backend/API (`unyx-commerce-backend`):**
+## 4. Certificados TLS para subdominios anidados
 
-```yaml
-labels:
-  - "traefik.enable=true"
-  - "traefik.docker.network=unyx-commerce-front"
-  - "traefik.http.routers.unyx-commerce-api.rule=Host(`${API_DOMAIN}`)"
-  - "traefik.http.routers.unyx-commerce-api.entrypoints=websecure"
-  - "traefik.http.routers.unyx-commerce-api.tls=true"
-  - "traefik.http.routers.unyx-commerce-api.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
-  - "traefik.http.routers.unyx-commerce-api.service=unyx-commerce-api"
-  - "traefik.http.services.unyx-commerce-api.loadbalancer.server.port=3000"
-```
+`dev.commerce.unyxsolutions.com` y `api.dev.commerce.unyxsolutions.com` son subdominios válidos para ACME HTTP-01/TLS-ALPN; **no requieren wildcard** si cada router solicita su propio certificado. Requisitos:
 
-Ajustar `TRAEFIK_CERT_RESOLVER` al nombre real del resolver en el Traefik existente (no asumir `letsencrypt` sin verificarlo). En `docker-compose.dev.yml` se desactiva Traefik (`traefik.enable=false`) para desarrollo local.
+1. Autorización explícita para crear registros DNS A/AAAA de cada host apuntando al VPS (no realizados en esta fase).
+2. Puertos 80/443 del VPS accesibles al challenge ACME del `certresolver` real.
+3. Verificar que el resolver configurado en Traefik sea el correcto (`TRAEFIK_CERTRESOLVER`) y no esté restringido a otros dominios.
+4. Si Cloudflare está delante, verificar que el challenge del resolver elegido funcione (HTTP-01 requiere proxy desactivado o configuración compatible; TLS-ALPN/DNS-01 depende del Traefik existente). No cambiar configuración DNS/proxy sin autorización.
+5. Comprobar emisión real tras autorización: `curl -fsSI https://dev.commerce.unyxsolutions.com` y `curl -fsSI https://api.dev.commerce.unyxsolutions.com` y revisar logs de Traefik (solo lectura).
 
-## 3. Enrutamiento propuesto
+No se asume que el wildcard `*.commerce.unyxsolutions.com` exista; cada router usa su `Host(...)` explícito.
 
-| Entrada | Dominio propuesto (pendiente aprobación) | Destino |
-|---|---|---|
-| Panel admin | `ADMIN_DOMAIN` (`commerce-staging.unyxsolutions.com`) | frontend nginx :80 (proxy `/api` interno) |
-| API/Storefront/Webhooks | `API_DOMAIN` (`commerce-api-staging.unyxsolutions.com`) | backend :3000 |
-| Storefront Pao (servicio separado) | `STOREFRONT_DOMAIN` (`paobarzallo-staging.unyxsolutions.com`) | contenedor/serving del frontend Pao (a definir en su despliegue) |
+## 5. Rutas y servicios
 
-El API público expone:
-- Storefront: `/api/v1/storefront/sites/:siteKey/...`
-- Webhooks (Datafast futuro/proveedores): `/api/v1/payments/webhooks/:provider/:configId`
-- Health: `/api/health`, `/api/health/ready`
+| Host | Router (dev) | Destino | Puertos publicados |
+|---|---|---|---|
+| `dev.commerce.unyxsolutions.com` | `unyx-commerce-admin` | `unyx-commerce-frontend:80` (nginx con proxy `/api`) | Ninguno en host; solo Traefik |
+| `api.dev.commerce.unyxsolutions.com` | `unyx-commerce-api` | `unyx-commerce-backend:3000` | Ninguno en host; solo Traefik |
+| PostgreSQL | — | `unyx-commerce-db:5432` red `unyx-commerce-back` | Ninguno |
+| Worker | — | `unyx-commerce-worker` red `unyx-commerce-back` | Ninguno |
 
-No exponer PostgreSQL, Mailpit ni el worker.
+Webhooks Datafast futuros usarán `https://api.dev.commerce.unyxsolutions.com/api/v1/payments/webhooks/:provider/:configId` (endpoint existente), con TLS provisto por el mismo router API.
 
-## 4. Certificados TLS
-
-- Reutilizar el resolver ACME ya configurado en Traefik.
-- Requisito previo: DNS autorizado apuntando al VPS y puertos 80/443 del proxy accesibles para el desafío ACME.
-- Verificación posterior: `curl -I https://<dominio>` y revisar logs de Traefik; no ejecutado en esta fase.
-
-## 5. Seguridad y restricciones de acceso
-
-- Cabeceras de seguridad ya aplicadas en nginx (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
-- Para staging, restringir panel admin mediante middleware Traefik existente de allowlist/VPN/basic auth si el VPS lo dispone; documentar la regla sin inventar credenciales.
-- Rate limiting de aplicación en backend; opcionalmente añadir middleware Traefik de rate limit global sin afectar otros servicios.
-- No modificar routers/middlewares compartidos de otros sistemas; usar nombres `unyx-commerce-*`.
-
-## 6. Verificación de colisiones (solo lectura)
+## 6. Verificación previa de colisiones (solo lectura)
 
 ```bash
+docker ps -a --format '{{.Names}}\t{{.Image}}' | grep -E 'unyx-commerce-(frontend|backend|worker|db)$' || echo "sin colisiones"
+docker network ls | grep -E 'unyx-commerce-(front|back)|traefik'
+docker volume ls | grep -E 'unyx-commerce-(postgres-data|uploads-data|private-uploads-data)$' || echo "sin volúmenes previos"
 docker ps --format '{{.Names}} {{.Label "traefik.http.routers.unyx-commerce-admin.rule"}}' | grep unyx-commerce || true
-docker network inspect unyx-commerce-front >/dev/null 2>&1 && echo "red existente: revisar antes de recrear"
-docker inspect <traefik_container> --format '{{json .NetworkSettings.Networks}}'
 ```
 
-No ejecutar `docker compose down -v` en el VPS ni eliminar redes/volúmenes compartidos.
+No ejecutar `docker compose down -v`, `docker system prune`, ni borrar redes/volúmenes compartidos. No reiniciar Traefik ni tocar routers de otros proyectos.
 
 ## 7. Rollback Traefik
 
-- Cambiar labels a un release anterior o retirar el router `unyx-commerce-*`; no detener Traefik ni tocar routers de otros servicios.
-- Si se conectó Traefik a una red nueva, documentar y revertir únicamente la conexión añadida tras autorización.
+- Retirar/volver a etiquetar únicamente los routers/middlewares `unyx-commerce-*` o `unyx-commerce-prod-*` del stack afectado; no detener Traefik.
+- Si se otorgó autorización para añadir una red y se revierte, retirar solo esa conexión; no borrar redes compartidas.
+- No modificar DNS en rollback sin autorización.
 
 ## 8. Estado
 
-Configuración preparada y revisada estáticamente. **No aplicada ni validada contra un Traefik real en esta máquina** (sin Docker/VPS).
+Configuración preparada y revisada estáticamente. **No aplicada ni verificada contra el Traefik real del VPS** (sin acceso SSH/daemon Docker en la máquina actual). Se requiere inspección autorizada en el VPS antes de desplegar.

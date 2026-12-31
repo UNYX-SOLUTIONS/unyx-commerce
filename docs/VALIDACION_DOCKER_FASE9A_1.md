@@ -50,7 +50,7 @@ bash infrastructure/scripts/restore-backup.sh "$PWD/backups/full_<timestamp>"
 
 ## 3. Qué sí se verificó en esta máquina (sin sustituir Docker)
 
-- `prisma validate`, `type-check`, `lint`, `build` del monorepo y build/tests de Pao: **aprobados**. Backend **113/113 pruebas** en 18 archivos; frontend admin 24/24; Pao 12/12.
+- `prisma validate`, `type-check`, `lint`, `build` del monorepo y build/tests de Pao: **aprobados**. Backend **115/115 pruebas** en 19 archivos; frontend admin 24/24; Pao 12/12.
 - Restauración local aislada tras la migración de almacenamiento: **66 tablas** restauradas, base temporal eliminada, base principal intacta (`docs/evidence/phase8_1-restore-test.json`). Sigue siendo validación lógica local, no Docker.
 - Pruebas backend contra PostgreSQL real local y Mailpit local, incluyendo las nuevas:
   - `tests/unyxStorage.test.ts`: adaptador UNYX Storage contra **mock contractual** (no servicio real).
@@ -63,7 +63,7 @@ bash infrastructure/scripts/restore-backup.sh "$PWD/backups/full_<timestamp>"
 
 - Contrato real revisado en repositorio local `unyx-storage` (S08) y adaptador implementado (`docs/INTEGRACION_UNYX_STORAGE.md`).
 - Pruebas de contrato mediante mock HTTP local contractual; **no se validó contra el servicio UNYX Storage desplegado ni Cloudflare R2** porque no hay instancia local en ejecución (puerto 4000 no escucha) ni URL/API Key de proyecto de pruebas autorizado; no se tocó el bucket productivo.
-- Para validar E2E real de UNYX Storage se requiere: URL de API de staging/pruebas y API Key de un proyecto de pruebas (idealmente `storage-api-staging`/proyecto de pruebas), autorización para crear/subir archivos ficticios y ejecutar migración/rollback en ese proyecto.
+- Para validar E2E real de UNYX Storage se requiere: URL del servicio ya desplegado (`https://storage-api.unyxsolutions.com`) y API Key de un proyecto exclusivo de pruebas (previa autorización; si el bucket es productivo, aprobación antes de escribir), autorización para subir archivos ficticios y ejecutar migración/rollback en ese proyecto.
 
 ## 5. Criterios de aceptación Fase 9A.1
 

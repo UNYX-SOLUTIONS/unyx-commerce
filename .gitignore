@@ -48,3 +48,5 @@ backups/
 
 commerce-private/
 **/commerce-private/
+
+.deployed-version

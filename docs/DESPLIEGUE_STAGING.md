@@ -1,3 +1,5 @@
+> **Nota:** la nomenclatura definitiva y el procedimiento can�nico est�n en `docs/DESPLIEGUE_VPS_UNYX_COMMERCE.md` (desarrollo: `dev.commerce.unyxsolutions.com` / `api.dev.commerce.unyxsolutions.com`; producci�n: `commerce.unyxsolutions.com` / `api.commerce.unyxsolutions.com`). Este documento se conserva como antecedente; los dominios y nombres de red indicados abajo quedan reemplazados por los definitivos.
+
 # Despliegue Staging — UNYX Commerce (Fase 9A)
 
 > **No desplegado.** Documento y archivos preparados. Docker no está disponible en esta máquina; dominios/DNS son propuestas pendientes de autorización. No se modificó el VPS ni DNS.
@@ -21,7 +23,7 @@
 
 No crear registros DNS sin autorización. Variables:
 
-- **Staging:** `ADMIN_DOMAIN=commerce-staging.unyxsolutions.com` (propuesto), `API_DOMAIN=commerce-api-staging.unyxsolutions.com` (propuesto), `STOREFRONT_DOMAIN=paobarzallo-staging.unyxsolutions.com` (propuesto, pendiente aprobación), `STOREFRONT_ALLOWED_ORIGINS=https://paobarzallo-staging.unyxsolutions.com`.
+- **Staging:** `ADMIN_DOMAIN=dev.commerce.unyxsolutions.com` (propuesto), `API_DOMAIN=api.dev.commerce.unyxsolutions.com` (propuesto), `STOREFRONT_DOMAIN=dominio-pao-dev-pendiente-de-autorizacion` (propuesto, pendiente aprobación), `STOREFRONT_ALLOWED_ORIGINS=https://dominio-pao-dev-pendiente-de-autorizacion`.
 - **Producción (solo preparado, no desplegar):** dominios definidos en `.env.production.example`; requieren aprobación separada.
 
 ## 3. Procedimiento de despliegue staging (a ejecutar en host/VPS con Docker autorizado)
@@ -52,7 +54,7 @@ docker compose --env-file .env.staging ps
 ## 4. Verificaciones obligatorias de staging
 
 1. `docker compose ps` → todos los servicios `healthy`; PostgreSQL y worker sin puertos públicos.
-2. `curl -fsS https://commerce-api-staging.unyxsolutions.com/api/health/ready` → DB y storage `up`.
+2. `curl -fsS https://api.dev.commerce.unyxsolutions.com/api/health/ready` → DB y storage `up`.
 3. `GET /api/v1/admin/system/overview` con superadmin → worker `UP`, sin alertas críticas no justificadas.
 4. Publicar una página CMS (p. ej. `sobre-mi`) y verificar Storefront staging + ETag.
 5. Compra digital Sandbox → entrega PDF con grant/token y descarga segura.
@@ -67,9 +69,9 @@ docker compose --env-file .env.staging ps
 El frontend Pao (`demos_unyx/.../paola_luxviajes_demo`) es independiente. Para staging se compila con variables equivalentes a:
 
 ```bash
-VITE_UNYX_API_URL=https://commerce-api-staging.unyxsolutions.com/api
+VITE_UNYX_API_URL=https://api.dev.commerce.unyxsolutions.com/api
 VITE_UNYX_SITE_KEY=pao-barzallo
-VITE_UNYX_PREVIEW_ORIGINS=https://commerce-staging.unyxsolutions.com
+VITE_UNYX_PREVIEW_ORIGINS=https://dev.commerce.unyxsolutions.com
 ```
 
 Se sirve tras Traefik en `STOREFRONT_DOMAIN` (propuesto), sin cambiar su diseño aprobado. El backend valida `STOREFRONT_ALLOWED_ORIGINS`, `siteKey` y `tenantId`, manteniendo aislamiento multicliente. Para previsualización CMS, el origen de staging del admin debe estar autorizado en `VITE_PAO_PREVIEW_URL`/`VITE_UNYX_PREVIEW_ORIGINS`.

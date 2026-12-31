@@ -12,9 +12,6 @@ PROJECT_DIR="${PROJECT_DIR:-/docker/unyx-commerce}"
 ENV_FILE="${ENV_FILE:-$PROJECT_DIR/.env.production}"
 BACKUP_ROOT="${BACKUP_ROOT:-$PROJECT_DIR/backups}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
-DB_CONTAINER="${DB_CONTAINER:-unyx-commerce-db}"
-UPLOADS_VOLUME="${UPLOADS_VOLUME:-unyx_commerce_uploads_data}"
-PRIVATE_VOLUME="${PRIVATE_VOLUME:-unyx_commerce_private_uploads_data}"
 BACKUP_IMAGE="${BACKUP_IMAGE:-alpine:3.20}"
 
 if [ ! -f "$ENV_FILE" ]; then
@@ -26,6 +23,11 @@ set -a
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 set +a
+
+INSTANCE_NAME="${INSTANCE_NAME:-unyx-commerce}"
+DB_CONTAINER="${DB_CONTAINER:-$INSTANCE_NAME-db}"
+UPLOADS_VOLUME="${UPLOADS_VOLUME:-$INSTANCE_NAME-uploads-data}"
+PRIVATE_VOLUME="${PRIVATE_VOLUME:-$INSTANCE_NAME-private-uploads-data}"
 
 for value in POSTGRES_USER POSTGRES_DB; do
   if [ -z "${!value:-}" ]; then

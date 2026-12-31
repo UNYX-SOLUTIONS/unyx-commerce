@@ -112,6 +112,22 @@ seguimiento en `docs/BACKLOG.md`.
 - Resumen de módulos implementados: CMS, catálogo, clientes/carrito/checkout/pedidos, motor de pagos Sandbox, entrega digital, notificaciones/worker/plantillas, portal del comprador Pao (pedidos, descargas, Mis asesorías y Mi perfil real) y motor de reservas (Servicios, Disponibilidad, Calendario).
 - Pendiente declarado: Fase 7C pasarela real, proveedores externos de reunión, calendarios bidireccionales, reembolsos reales, capacidad >1, carritos mixtos y validación en Docker cuando exista daemon disponible.
 
-## Actualización Fase 8.1 (2026-12-30)\n- Documento maestro v0.12 y seis documentos nuevos de auditoría/configuración/seguridad/despliegue/backup/validación.\n- Corregidos hallazgos críticos y altos; E2E A–F ejecutados en local con PostgreSQL real y Mailpit; restauración aislada verificada.\n- Docker/VPS pendiente de validación en host con Docker; no declarar producción lista.\n
-## Actualización Fase 9A (2026-12-30)\n- Documento maestro v0.13 y seis documentos de infraestructura/staging/Traefik/almacenamiento/observabilidad/validación Docker.\n- Revalidación local: 107 pruebas backend, E2E A/B/C, restauración aislada 64 tablas, panel superadmin.\n- Validación Docker bloqueada por ausencia de Docker; no se desplegó staging ni producción ni se tocó VPS/DNS.\n
-## Actualización Fase 9A.1 (2026-12-30)\n- Documento maestro v0.14 y documentos de integración UNYX Storage, storage multitenant, migración y validación Docker.\n- Docker/WSL2 ausentes: validación Docker bloqueada y solicitada en host autorizado; no se sustituyó por pruebas locales.\n- Adaptador UNYX Storage, panel Almacenamiento y migración implementados y probados con mock contractual; pendiente prueba real con proyecto de pruebas.\n
+## Actualización Fase 8.1 (2026-12-30)
+- Documento maestro v0.12 y seis documentos nuevos de auditoría/configuración/seguridad/despliegue/backup/validación.
+- Corregidos hallazgos críticos y altos; E2E A–F ejecutados en local con PostgreSQL real y Mailpit; restauración aislada verificada.
+- Docker/VPS pendiente de validación en host con Docker; no declarar producción lista.
+
+## Actualización Fase 9A (2026-12-30)
+- Documento maestro v0.13 y seis documentos de infraestructura/staging/Traefik/almacenamiento/observabilidad/validación Docker.
+- Revalidación local: 107 pruebas backend, E2E A/B/C, restauración aislada 64 tablas, panel superadmin.
+- Validación Docker bloqueada por ausencia de Docker; no se desplegó staging ni producción ni se tocó VPS/DNS.
+
+## Actualización Fase 9A.1 (2026-12-30)
+- Documento maestro v0.14 y documentos de integración UNYX Storage, storage multitenant, migración y validación Docker.
+- Docker/WSL2 ausentes: validación Docker bloqueada y solicitada en host autorizado; no se sustituyó por pruebas locales.
+- Adaptador UNYX Storage, panel Almacenamiento y migración implementados y probados con mock contractual; pendiente prueba real con proyecto de pruebas.
+
+## Actualización preparación VPS (2026-12-31)
+- Documento maestro v0.15 y docs de despliegue VPS, instalación/actualizaciones, integración UNYX Storage y validación Docker real.
+- Nomenclatura definitiva: dev.commerce/api.dev.commerce y commerce/api.commerce (producción no activada).
+- Sin cambios en VPS, DNS, Traefik ni producción; esperando autorización y host de validación.
