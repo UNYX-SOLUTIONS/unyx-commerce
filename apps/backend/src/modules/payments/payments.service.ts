@@ -2,7 +2,8 @@ import { Prisma, type Order, type PaymentEnvironment, type PaymentProviderConfig
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../middleware/errorHandler.js";
 export type PaymentScope = { tenantId: string; siteId: string };
-import { assertProviderEnvironmentAllowed, getPaymentProvider, listImplementedProviders, PaymentProviderConnectionError, PaymentProviderTimeoutError, type NormalizedProviderEvent, type PaymentProviderConfigContext } from "./payments.adapters.js";
+import { randomUUID } from "node:crypto";
+import { assertProviderEnvironmentAllowed, getPaymentProvider, listImplementedProviders, PaymentProviderConnectionError, PaymentProviderTimeoutError, sandboxSignature, type NormalizedProviderEvent, type PaymentProviderConfigContext } from "./payments.adapters.js";
 import { decryptSecretJson, encryptSecretJson, maskCredentialFields, sanitizeForStorage } from "./payments.crypto.js";
 import { canTransitionPayment, ORDER_PAYMENT_STATUS_MAP, PAYMENT_ACTIVE_STATUSES } from "./payments.state.js";
 
@@ -345,4 +346,52 @@ export async function listReconciliation(scope: PaymentScope) {
 export async function listAvailablePaymentMethods(scope: PaymentScope) {
   const configs = await prisma.paymentProviderConfig.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId, environment: "SANDBOX", enabled: true }, orderBy: { priority: "asc" } });
   return configs.map(serializeConfig).map((c) => ({ id: c.id, provider: c.provider, displayName: c.displayName, environment: c.environment, currencies: c.currencies, capabilities: c.capabilities, sandbox: c.environment === "SANDBOX" }));
+}
+
+/**
+ * Simulador local de webhook Sandbox para validación funcional.
+ * No marca el pago manualmente: construye un evento firmado con el secreto
+ * cifrado del Sandbox local y lo procesa con el mismo flujo de webhook que
+ * usaría el proveedor. Solo aplica a pagos Sandbox del adaptador sandbox_local.
+ */
+export async function simulateSandboxPayment(
+  scope: PaymentScope,
+  order: Order,
+  paymentId: string,
+  outcome: "approved" | "failed" | "cancelled" | "expired"
+) {
+  if (order.tenantId !== scope.tenantId || order.siteId !== scope.siteId) throw new AppError(404, "PAYMENT_NOT_FOUND", "Pago no encontrado");
+  const payment = await prisma.payment.findFirst({ where: { id: paymentId, orderId: order.id, tenantId: scope.tenantId, siteId: scope.siteId } });
+  if (!payment) throw new AppError(404, "PAYMENT_NOT_FOUND", "Pago no encontrado");
+  if (payment.provider !== "sandbox_local" || payment.environment !== "SANDBOX") {
+    throw new AppError(409, "SANDBOX_SIMULATION_NOT_ALLOWED", "La simulación local solo aplica a pagos Sandbox del adaptador sandbox_local");
+  }
+  const config = await prisma.paymentProviderConfig.findFirst({ where: { id: payment.providerConfigId, tenantId: scope.tenantId, siteId: scope.siteId } });
+  if (!config || config.provider !== "sandbox_local" || config.environment !== "SANDBOX") throw new AppError(404, "PAYMENT_CONFIG_NOT_FOUND", "Configuración Sandbox no encontrada");
+  if (!payment.externalReference) throw new AppError(409, "PAYMENT_NOT_READY", "El pago aún no tiene referencia Sandbox; intenta nuevamente o concilia el pago");
+  const credentials = decryptSecretJson(config.credentialsCiphertext);
+  const secret = typeof credentials.webhookSecret === "string" ? credentials.webhookSecret : "";
+  if (secret.length < 8) throw new AppError(409, "SANDBOX_NOT_CONFIGURED", "Sandbox local no tiene webhookSecret configurado");
+  const status = outcome === "approved" ? "approved" : outcome;
+  const eventId = `sbx_sim_${randomUUID()}`;
+  const rawBody = JSON.stringify({
+    id: eventId,
+    type: `payment.${status}`,
+    createdAt: new Date().toISOString(),
+    data: {
+      reference: payment.externalReference,
+      status,
+      amountCents: order.totalCents,
+      currency: order.currency,
+      environment: "SANDBOX",
+    },
+  });
+  const timestamp = String(Date.now());
+  const signature = sandboxSignature(secret, timestamp, rawBody);
+  return processPaymentWebhook("sandbox_local", config.id, rawBody, {
+    "content-type": "application/json",
+    "user-agent": "unyx-sandbox-simulator",
+    "x-sandbox-timestamp": timestamp,
+    "x-sandbox-signature": signature,
+  });
 }

@@ -1,0 +1,44 @@
+{
+  "flow": "D - Administración",
+  "timestamp": "2026-12-30T20:54:22.008Z",
+  "digitalOrderNumber": "ORD-2026-000010",
+  "orderStatus": "CONFIRMED",
+  "paymentStatus": "PAID",
+  "fulfillmentStatus": "DELIVERED",
+  "orderHistoryEntries": 3,
+  "orderEvents": 2,
+  "customerEmail": "cliente.visual@demo.invalid",
+  "customerOrdersCount": 2,
+  "fulfillmentEnabled": true,
+  "fulfillmentEmailStatus": [
+    "SENT"
+  ],
+  "bookingNumber": "RES-2026-000012",
+  "bookingStatus": "CONFIRMED",
+  "bookingPaymentStatus": "PAID",
+  "bookingHistoryEntries": 2,
+  "bookingReminders": 3,
+  "templatesPublished": 15,
+  "notificationDeliveriesCount": 36,
+  "notificationAcceptedOrSent": 33,
+  "workerDiagnostics": {
+    "outboxCounts": {
+      "PROCESSED": 41
+    },
+    "notificationCounts": {
+      "ACCEPTED": 33,
+      "FAILED": 3
+    },
+    "remindersCounts": {
+      "CANCELLED": 12,
+      "PENDING": 20
+    },
+    "failedOutbox": 0,
+    "failedNotifications": 3,
+    "staleLeases": 0
+  },
+  "adminOrderPageLoaded": true,
+  "adminBookingDetailVisible": true,
+  "adminDiagnosticsVisible": true,
+  "passed": true
+}

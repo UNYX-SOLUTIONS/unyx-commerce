@@ -32,6 +32,12 @@ const OrderDetailPage = lazy(() => import("@/modules/commerce/pages/OrderDetailP
 const PaymentsPage = lazy(() => import("@/modules/commerce/pages/PaymentsPage"));
 const PaymentDetailPage = lazy(() => import("@/modules/commerce/pages/PaymentDetailPage"));
 const NotificationsPage = lazy(() => import("@/modules/commerce/pages/NotificationsPage"));
+const BookingCalendarPage = lazy(() => import("@/modules/reservas/pages/CalendarPage"));
+const BookingServicesPage = lazy(() => import("@/modules/reservas/pages/ServicesPage"));
+const BookingAvailabilityPage = lazy(() => import("@/modules/reservas/pages/AvailabilityPage"));
+const SetupAssistantPage = lazy(() => import("@/modules/configuracion/pages/SetupAssistantPage"));
+const SystemDiagnosticsPage = lazy(() => import("@/modules/configuracion/pages/SystemDiagnosticsPage"));
+const StorageSettingsPage = lazy(() => import("@/modules/configuracion/pages/StorageSettingsPage"));
 const NotFoundPage = lazy(() => import("@/modules/errors/pages/NotFoundPage"));
 
 function withSuspense(Component: LazyExoticComponent<ComponentType>) {
@@ -68,6 +74,20 @@ export const router = createBrowserRouter([
       {
         path: "dashboard",
         element: withSuspense(DashboardPage),
+      },
+      {
+        path: "configuracion-inicial",
+        element: withSuspense(SetupAssistantPage),
+      },
+      {
+        path: "sistema/diagnostico",
+        element: (
+          <RoleRoute roles={["SUPER_ADMIN"]}>{withSuspense(SystemDiagnosticsPage)}</RoleRoute>
+        ),
+      },
+      {
+        path: "configuracion/almacenamiento",
+        element: withSuspense(StorageSettingsPage),
       },
       {
         path: "clientes",
@@ -125,36 +145,9 @@ export const router = createBrowserRouter([
       },
       { path: "comercio/pagos", element: withSuspense(PaymentsPage) },
       { path: "comercio/pagos/:id", element: withSuspense(PaymentDetailPage) },
-      {
-        path: "reservas/calendario",
-        element: (
-          <ModulePlaceholderPage
-            title="Calendario"
-            group="Reservas"
-            description="Calendario de reservas y citas."
-          />
-        ),
-      },
-      {
-        path: "reservas/servicios",
-        element: (
-          <ModulePlaceholderPage
-            title="Servicios"
-            group="Reservas"
-            description="Catálogo de servicios reservables."
-          />
-        ),
-      },
-      {
-        path: "reservas/disponibilidad",
-        element: (
-          <ModulePlaceholderPage
-            title="Disponibilidad"
-            group="Reservas"
-            description="Horarios y disponibilidad para reservas."
-          />
-        ),
-      },
+      { path: "reservas/calendario", element: withSuspense(BookingCalendarPage) },
+      { path: "reservas/servicios", element: withSuspense(BookingServicesPage) },
+      { path: "reservas/disponibilidad", element: withSuspense(BookingAvailabilityPage) },
       { path: "gestion/notificaciones", element: withSuspense(NotificationsPage) },
       {
         path: "gestion/reportes",

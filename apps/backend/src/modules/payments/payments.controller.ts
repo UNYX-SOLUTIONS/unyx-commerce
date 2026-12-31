@@ -82,6 +82,12 @@ export async function publicGetPayment(req: Request, res: Response) {
   res.setHeader("Cache-Control", "private, no-store");
   res.json(await service.getAdminPayment(scope, payment.id));
 }
+export async function publicSimulateSandboxPayment(req: Request, res: Response) {
+  const { scope, order } = await resolveOrderByToken(getParam(req, "siteKey"), getParam(req, "orderNumber"), orderToken(req));
+  const outcomeRaw = typeof req.body?.outcome === "string" ? req.body.outcome : "approved";
+  const outcome = ["approved", "failed", "cancelled", "expired"].includes(outcomeRaw) ? (outcomeRaw as "approved" | "failed" | "cancelled" | "expired") : "approved";
+  res.json(await service.simulateSandboxPayment(scope, order, getParam(req, "paymentId"), outcome));
+}
 export async function webhook(req: Request, res: Response) {
   const rawBody = typeof (req as Request & { rawBody?: string }).rawBody === "string" ? (req as Request & { rawBody?: string }).rawBody! : JSON.stringify(req.body ?? {});
   const headers: Record<string, string | string[] | undefined> = {};

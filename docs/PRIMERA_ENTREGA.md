@@ -105,3 +105,13 @@ la arquitectura real en `docs/CMS_ARQUITECTURA_Y_API.md`. Se mantuvieron Express
 5, React/Vite y PostgreSQL/Prisma; los desvíos respecto de la propuesta
 (NestJS, MinIO/S3, Redis, roles adicionales) están documentados con su motivo y
 seguimiento en `docs/BACKLOG.md`.
+
+## Actualización Fase 8 (2026-12-30)
+- Documento maestro actualizado a v0.11 (`docs/UNYX_Commerce_Documento_Maestro_v0.11.md`).
+- Implementadas y validadas Fases 5 a 7B y Fase 8 (Reservas) según `docs/VALIDACION_RESERVAS_PAO.md` y `docs/evidence/phase8-validation.json`.
+- Resumen de módulos implementados: CMS, catálogo, clientes/carrito/checkout/pedidos, motor de pagos Sandbox, entrega digital, notificaciones/worker/plantillas, portal del comprador Pao (pedidos, descargas, Mis asesorías y Mi perfil real) y motor de reservas (Servicios, Disponibilidad, Calendario).
+- Pendiente declarado: Fase 7C pasarela real, proveedores externos de reunión, calendarios bidireccionales, reembolsos reales, capacidad >1, carritos mixtos y validación en Docker cuando exista daemon disponible.
+
+## Actualización Fase 8.1 (2026-12-30)\n- Documento maestro v0.12 y seis documentos nuevos de auditoría/configuración/seguridad/despliegue/backup/validación.\n- Corregidos hallazgos críticos y altos; E2E A–F ejecutados en local con PostgreSQL real y Mailpit; restauración aislada verificada.\n- Docker/VPS pendiente de validación en host con Docker; no declarar producción lista.\n
+## Actualización Fase 9A (2026-12-30)\n- Documento maestro v0.13 y seis documentos de infraestructura/staging/Traefik/almacenamiento/observabilidad/validación Docker.\n- Revalidación local: 107 pruebas backend, E2E A/B/C, restauración aislada 64 tablas, panel superadmin.\n- Validación Docker bloqueada por ausencia de Docker; no se desplegó staging ni producción ni se tocó VPS/DNS.\n
+## Actualización Fase 9A.1 (2026-12-30)\n- Documento maestro v0.14 y documentos de integración UNYX Storage, storage multitenant, migración y validación Docker.\n- Docker/WSL2 ausentes: validación Docker bloqueada y solicitada en host autorizado; no se sustituyó por pruebas locales.\n- Adaptador UNYX Storage, panel Almacenamiento y migración implementados y probados con mock contractual; pendiente prueba real con proyecto de pruebas.\n

@@ -1,8 +1,4 @@
 services:
-  # =========================================================
-  # FRONTEND
-  # React / Vite servido por Nginx
-  # =========================================================
   frontend:
     build:
       context: .
@@ -10,90 +6,61 @@ services:
       args:
         VITE_API_URL: ${VITE_API_URL:-/api}
         VITE_APP_NAME: ${VITE_APP_NAME:-UNYX Commerce}
-        VITE_PAO_PREVIEW_URL: ${VITE_PAO_PREVIEW_URL:-http://localhost:5174/demo?cmsPreview=1}
-
+        VITE_PAO_PREVIEW_URL: ${VITE_PAO_PREVIEW_URL:-}
     container_name: unyx-commerce-frontend
     restart: unless-stopped
-
+    init: true
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       backend:
         condition: service_healthy
-
     networks:
       - commerce-front
-
     ports:
       - "127.0.0.1:${COMMERCE_HTTP_PORT:-8090}:80"
-
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.unyx-commerce.rule=Host(`${APP_DOMAIN:-commerce.unyxsolutions.com}`)"
-      - "traefik.http.routers.unyx-commerce.entrypoints=websecure"
-      - "traefik.http.routers.unyx-commerce.tls=true"
-      - "traefik.http.routers.unyx-commerce.tls.certresolver=letsencrypt"
-      - "traefik.http.services.unyx-commerce.loadbalancer.server.port=80"
-
+      - "traefik.docker.network=unyx-commerce-front"
+      - "traefik.http.routers.unyx-commerce-admin.rule=Host(`${ADMIN_DOMAIN:-commerce-staging.unyxsolutions.com}`)"
+      - "traefik.http.routers.unyx-commerce-admin.entrypoints=websecure"
+      - "traefik.http.routers.unyx-commerce-admin.tls=true"
+      - "traefik.http.routers.unyx-commerce-admin.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      - "traefik.http.routers.unyx-commerce-admin.service=unyx-commerce-admin"
+      - "traefik.http.services.unyx-commerce-admin.loadbalancer.server.port=80"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 15s
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    mem_limit: 256m
+    cpus: 0.50
+    stop_grace_period: 20s
 
-  mailpit:
-    image: axllent/mailpit:v1.21
-    container_name: unyx-commerce-mailpit
-    restart: unless-stopped
-    networks:
-      - commerce-back
-    ports:
-      - "127.0.0.1:8025:8025"
-      - "127.0.0.1:1025:1025"
-
-  worker:
-    build:
-      context: .
-      dockerfile: apps/backend/Dockerfile
-    restart: unless-stopped
-    command: ["sh", "-c", "pnpm --filter @unyx-commerce/backend worker"]
-    environment:
-      NODE_ENV: production
-      TZ: ${TZ:-America/Guayaquil}
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      JWT_SECRET: ${JWT_SECRET}
-      UPLOAD_DIR: /data/uploads
-      PRIVATE_UPLOAD_DIR: /data/private
-      PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-false}
-      PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY:-}
-      NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-false}
-      SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-mailpit,localhost,127.0.0.1}
-      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-http://localhost:5174}
-      WORKER_POLL_MS: ${WORKER_POLL_MS:-2000}
-    volumes:
-      - uploads_data:/data/uploads
-      - private_uploads_data:/data/private
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      - commerce-back
-
-  # =========================================================
-  # BACKEND
-  # Node.js / Express / Prisma
-  # NO se publica al host
-  # =========================================================
   backend:
     build:
       context: .
       dockerfile: apps/backend/Dockerfile
-
     container_name: unyx-commerce-backend
     restart: unless-stopped
-
+    init: true
+    security_opt:
+      - no-new-privileges:true
     environment:
       PORT: 3000
       NODE_ENV: production
+      APP_ENV: ${APP_ENV:-production}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-}
+      API_DOMAIN: ${API_DOMAIN:-}
+      STOREFRONT_DOMAIN: ${STOREFRONT_DOMAIN:-}
+      STOREFRONT_ALLOWED_ORIGINS: ${STOREFRONT_ALLOWED_ORIGINS:-}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       JWT_SECRET: ${JWT_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN}
@@ -103,79 +70,150 @@ services:
       UPLOAD_DIR: /data/uploads
       PRIVATE_UPLOAD_DIR: /data/private
       PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-false}
-      PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY:-}
+      PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY}
       NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-false}
-      SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-mailpit,localhost,127.0.0.1}
-      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-http://localhost:5174}
+      SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-}
+      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://commerce.unyxsolutions.com}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
+      BOOKING_HOLD_TTL_MINUTES: ${BOOKING_HOLD_TTL_MINUTES:-15}
       SEED_SUPERADMIN_PASSWORD: ${SEED_SUPERADMIN_PASSWORD:-}
       SEED_CLIENT_ADMIN_PASSWORD: ${SEED_CLIENT_ADMIN_PASSWORD:-}
-
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
+      STORAGE_S3_REGION: ${STORAGE_S3_REGION:-us-east-1}
+      STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
+      STORAGE_S3_ACCESS_KEY: ${STORAGE_S3_ACCESS_KEY:-}
+      STORAGE_S3_SECRET_KEY: ${STORAGE_S3_SECRET_KEY:-}
+      STORAGE_S3_FORCE_PATH_STYLE: ${STORAGE_S3_FORCE_PATH_STYLE:-true}
+      STORAGE_S3_PREFIX: ${STORAGE_S3_PREFIX:-unyx-commerce}
+      UNYX_STORAGE_API_URL: ${UNYX_STORAGE_API_URL:-}
+      UNYX_STORAGE_API_KEY: ${UNYX_STORAGE_API_KEY:-}
+      UNYX_STORAGE_TIMEOUT_MS: ${UNYX_STORAGE_TIMEOUT_MS:-15000}
     volumes:
       - uploads_data:/data/uploads
       - private_uploads_data:/data/private
-
     depends_on:
       postgres:
         condition: service_healthy
-
     networks:
       - commerce-front
       - commerce-back
-
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=unyx-commerce-front"
+      - "traefik.http.routers.unyx-commerce-api.rule=Host(`${API_DOMAIN:-commerce-api-staging.unyxsolutions.com}`)"
+      - "traefik.http.routers.unyx-commerce-api.entrypoints=websecure"
+      - "traefik.http.routers.unyx-commerce-api.tls=true"
+      - "traefik.http.routers.unyx-commerce-api.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      - "traefik.http.routers.unyx-commerce-api.service=unyx-commerce-api"
+      - "traefik.http.services.unyx-commerce-api.loadbalancer.server.port=3000"
     healthcheck:
-      test:
-        ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health/ready >/dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 30s
+    logging: *default-logging
+    mem_limit: 512m
+    cpus: 1.0
+    stop_grace_period: 30s
 
-  # =========================================================
-  # POSTGRESQL
-  # Base exclusiva de UNYX Commerce
-  # =========================================================
+  worker:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    container_name: unyx-commerce-worker
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    command: ["sh", "-c", "pnpm --filter @unyx-commerce/backend worker"]
+    environment:
+      NODE_ENV: production
+      APP_ENV: ${APP_ENV:-production}
+      TZ: ${TZ:-America/Guayaquil}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      JWT_SECRET: ${JWT_SECRET}
+      UPLOAD_DIR: /data/uploads
+      PRIVATE_UPLOAD_DIR: /data/private
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
+      STORAGE_S3_REGION: ${STORAGE_S3_REGION:-us-east-1}
+      STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
+      STORAGE_S3_ACCESS_KEY: ${STORAGE_S3_ACCESS_KEY:-}
+      STORAGE_S3_SECRET_KEY: ${STORAGE_S3_SECRET_KEY:-}
+      STORAGE_S3_FORCE_PATH_STYLE: ${STORAGE_S3_FORCE_PATH_STYLE:-true}
+      STORAGE_S3_PREFIX: ${STORAGE_S3_PREFIX:-unyx-commerce}
+      UNYX_STORAGE_API_URL: ${UNYX_STORAGE_API_URL:-}
+      UNYX_STORAGE_API_KEY: ${UNYX_STORAGE_API_KEY:-}
+      UNYX_STORAGE_TIMEOUT_MS: ${UNYX_STORAGE_TIMEOUT_MS:-15000}
+      PAYMENTS_SANDBOX_ENABLED: ${PAYMENTS_SANDBOX_ENABLED:-false}
+      PAYMENT_ENCRYPTION_KEY: ${PAYMENT_ENCRYPTION_KEY}
+      NOTIFICATIONS_SANDBOX_ENABLED: ${NOTIFICATIONS_SANDBOX_ENABLED:-false}
+      SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-}
+      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://commerce.unyxsolutions.com}
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-2000}
+      BOOKING_HOLD_TTL_MINUTES: ${BOOKING_HOLD_TTL_MINUTES:-15}
+    volumes:
+      - uploads_data:/data/uploads
+      - private_uploads_data:/data/private
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - commerce-back
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *default-logging
+    mem_limit: 384m
+    cpus: 0.75
+    stop_grace_period: 30s
+
   postgres:
     image: postgres:16-alpine
-
     container_name: unyx-commerce-db
     restart: unless-stopped
-
+    init: true
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       TZ: ${TZ:-America/Guayaquil}
-
     volumes:
       - postgres_data:/var/lib/postgresql/data
-
     networks:
       - commerce-back
-
-    ports:
-      - "127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432"
-
+    # Sin puertos publicados: PostgreSQL solo es accesible por la red interna.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 10s
+    logging: *default-logging
+    mem_limit: 512m
+    cpus: 1.0
+    stop_grace_period: 60s
 
 networks:
   commerce-front:
     name: unyx-commerce-front
-
   commerce-back:
     name: unyx-commerce-back
 
 volumes:
   postgres_data:
     name: unyx_commerce_postgres_data
-
   uploads_data:
     name: unyx_commerce_uploads_data
-
   private_uploads_data:
     name: unyx_commerce_private_uploads_data

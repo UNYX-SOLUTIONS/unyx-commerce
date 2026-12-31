@@ -1,0 +1,17 @@
+{
+  "flow": "A - CMS",
+  "timestamp": "2026-12-30T21:55:40.933Z",
+  "pageSlug": "sobre-mi",
+  "identifiesInternalPage": true,
+  "previewHeaderIdentifiesInternal": true,
+  "previewUsesRealComponent": true,
+  "previewReflectsChangeBeforeSave": true,
+  "draftSavedWithoutPublishing": true,
+  "publishedUpdatesStorefront": true,
+  "storefrontEtagPresent": true,
+  "etagNotModifiedStatus": 304,
+  "publicSiteShowsPublishedChange": true,
+  "restoredOriginalRevision": true,
+  "restoredPublicContent": true,
+  "passed": true
+}

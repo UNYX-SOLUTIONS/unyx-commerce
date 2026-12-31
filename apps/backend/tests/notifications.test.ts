@@ -22,9 +22,16 @@ describe("plantillas de correo", () => {
     const rendered = renderEmailTemplate({ ...base, buttonLabel: "Peligro", buttonVariable: "DOWNLOAD_URL" }, { CUSTOMER_NAME: "X", ORDER_NUMBER: "O", TOTAL: "1", CURRENCY: "USD", ORDER_DATE: "h", PAYMENT_STATUS: "PAID", STORE_NAME: "P", SUPPORT_EMAIL: "a@b.co", SITE_URL: "https://x.invalid", DOWNLOAD_URL: "javascript:alert(1)", ORDER_URL: "#" }, {});
     expect(rendered.html).not.toContain("javascript:");
   });
-  it("incluye las 8 plantillas transaccionales iniciales con seguridad obligatoria", () => {
-    expect(DEFAULT_TEMPLATES.map((t) => t.key)).toEqual(["ORDER_RECEIVED", "PAYMENT_CONFIRMED", "DIGITAL_DELIVERY", "ORDER_CANCELLED", "ACCOUNT_VERIFICATION", "PASSWORD_RESET", "PASSWORD_CHANGED", "DOWNLOAD_ACCESS_RENEWED"]);
+  it("incluye las plantillas transaccionales y de reservas con variables autorizadas", () => {
+    expect(DEFAULT_TEMPLATES.map((t) => t.key)).toEqual([
+      "ORDER_RECEIVED", "PAYMENT_CONFIRMED", "DIGITAL_DELIVERY", "ORDER_CANCELLED", "ACCOUNT_VERIFICATION", "PASSWORD_RESET", "PASSWORD_CHANGED", "DOWNLOAD_ACCESS_RENEWED",
+      "BOOKING_RECEIVED", "BOOKING_CONFIRMED", "BOOKING_RESCHEDULED", "BOOKING_CANCELLED", "BOOKING_REMINDER", "BOOKING_MEETING_LINK", "BOOKING_FOLLOW_UP",
+    ]);
     expect(DEFAULT_TEMPLATES.find((t) => t.key === "PASSWORD_RESET")?.mandatory).toBe(true);
     expect(DEFAULT_TEMPLATES.find((t) => t.key === "ACCOUNT_VERIFICATION")?.mandatory).toBe(true);
+    for (const template of DEFAULT_TEMPLATES) {
+      expect(validateTemplateVariables(template.data)).toEqual([]);
+      expect(() => templateDataSchema.parse(template.data)).not.toThrow();
+    }
   });
 });

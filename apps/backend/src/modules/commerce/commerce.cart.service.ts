@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
+import { isDevTestBlocked } from "../../config/environment.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import type { SiteScope } from "../cms/scope.js";
 import { publicProductRecord } from "./commerce.service.js";
@@ -94,6 +95,7 @@ export async function addCartItem(scope: SiteScope, cartId: string, input: { pro
   const contexts = await buildCartContexts(scope, [input.productId]);
   const ctx = contexts.get(input.productId);
   if (!ctx) throw new AppError(404, "PRODUCT_NOT_AVAILABLE", "El producto no existe o no está publicado en este sitio");
+  if (isDevTestBlocked(ctx.product.attributes)) throw new AppError(404, "PRODUCT_NOT_AVAILABLE", "El producto no existe o no está publicado en este sitio");
   const pub = ctx.published as Record<string, unknown>;
   const availability = pub.availability as string;
   if (availability === "COMING_SOON" || availability === "OUT_OF_STOCK" || availability === "UNAVAILABLE") throw new AppError(409, "PRODUCT_NOT_PURCHASABLE", "El producto no está disponible para compra");

@@ -1,6 +1,7 @@
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { resolveTenantId, type TenantActor } from "../../middleware/tenantScope.js";
+import { localDateString } from "../bookings/bookings.time.js";
 
 export interface PlatformModuleDto {
   key: string;
@@ -11,16 +12,7 @@ export interface PlatformModuleDto {
 }
 
 export const PENDING_MODULES: PlatformModuleDto[] = [
-  { key: "comercio.productos", group: "Comercio", label: "Productos", route: "/comercio/productos", status: "PENDING" },
-  { key: "comercio.categorias", group: "Comercio", label: "Categorías", route: "/comercio/categorias", status: "PENDING" },
-  { key: "comercio.pedidos", group: "Comercio", label: "Pedidos", route: "/comercio/pedidos", status: "PENDING" },
-  { key: "comercio.clientes", group: "Comercio", label: "Clientes", route: "/comercio/clientes", status: "PENDING" },
   { key: "comercio.cupones", group: "Comercio", label: "Cupones", route: "/comercio/cupones", status: "PENDING" },
-  { key: "comercio.pagos", group: "Comercio", label: "Pagos", route: "/comercio/pagos", status: "PENDING" },
-  { key: "reservas.calendario", group: "Reservas", label: "Calendario", route: "/reservas/calendario", status: "PENDING" },
-  { key: "reservas.servicios", group: "Reservas", label: "Servicios", route: "/reservas/servicios", status: "PENDING" },
-  { key: "reservas.disponibilidad", group: "Reservas", label: "Disponibilidad", route: "/reservas/disponibilidad", status: "PENDING" },
-  { key: "gestion.notificaciones", group: "Gestión", label: "Notificaciones", route: "/gestion/notificaciones", status: "PENDING" },
   { key: "gestion.reportes", group: "Gestión", label: "Reportes", route: "/gestion/reportes", status: "PENDING" },
   { key: "gestion.integraciones", group: "Gestión", label: "Integraciones", route: "/gestion/integraciones", status: "PENDING" },
   { key: "gestion.usuarios-permisos", group: "Gestión", label: "Usuarios y permisos", route: "/gestion/usuarios-permisos", status: "PENDING" },
@@ -101,6 +93,70 @@ export async function getTenantDashboard(actor: TenantActor, requestedTenantId?:
       updatedAt: tenant.updatedAt.toISOString(),
     },
     modules: PENDING_MODULES,
+    bookings: await getTenantBookingIndicators(tenant.id, tenant.sites),
     generatedAt: new Date().toISOString(),
+  };
+}
+
+function startOfLocalDayUtc(date: Date, timeZone: string): Date {
+  const localDate = localDateString(date, timeZone);
+  const [y, m, d] = localDate.split("-").map(Number);
+  let guess = Date.UTC(y!, m! - 1, d!, 0, 0, 0);
+  for (let i = 0; i < 3; i += 1) {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date(guess));
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"));
+    const offset = asUtc - guess;
+    const next = Date.UTC(y!, m! - 1, d!, 0, 0, 0) - offset;
+    if (next === guess) break;
+    guess = next;
+  }
+  return new Date(guess);
+}
+
+async function getTenantBookingIndicators(tenantId: string, sites: Array<{ id: string; timezone: string }>) {
+  const now = new Date();
+  const todayRanges = sites.map((site) => {
+    const start = startOfLocalDayUtc(now, site.timezone);
+    return { siteId: site.id, startsAt: { gte: start, lt: new Date(start.getTime() + 86400000) } };
+  });
+  const [statusGroups, today, upcoming, occupancy, byServiceGroups, payments] = await Promise.all([
+    prisma.booking.groupBy({ by: ["status"], where: { tenantId }, _count: { _all: true } }),
+    todayRanges.length ? prisma.booking.count({ where: { tenantId, OR: todayRanges, status: { in: ["PENDING_PAYMENT", "CONFIRMED", "RESCHEDULED"] } } }) : Promise.resolve(0),
+    prisma.booking.count({ where: { tenantId, startsAt: { gte: now }, status: { in: ["PENDING_PAYMENT", "CONFIRMED", "RESCHEDULED"] } } }),
+    prisma.booking.aggregate({ where: { tenantId, startsAt: { gte: now, lte: new Date(now.getTime() + 30 * 86400000) }, status: { in: ["CONFIRMED", "RESCHEDULED"] } }, _sum: { durationMinutes: true } }),
+    prisma.booking.groupBy({ by: ["serviceId"], where: { tenantId }, _count: { _all: true } }),
+    prisma.payment.groupBy({ by: ["environment", "currency"], where: { tenantId, status: "PAID", order: { booking: { isNot: null } } }, _sum: { confirmedAmountCents: true } }),
+  ]);
+  const counts: Record<string, number> = {};
+  for (const group of statusGroups) counts[group.status] = group._count._all;
+  const serviceIds = byServiceGroups.map((g) => g.serviceId);
+  const serviceRows = serviceIds.length ? await prisma.bookingService.findMany({ where: { id: { in: serviceIds }, tenantId }, include: { product: { select: { name: true } } } }) : [];
+  const serviceName = new Map(serviceRows.map((s) => [s.id, s.product.name]));
+  const sandboxPaidCents = payments.filter((p) => p.environment === "SANDBOX").reduce((sum, p) => sum + (p._sum.confirmedAmountCents ?? 0), 0);
+  const productionPaidCents = payments.filter((p) => p.environment === "PRODUCTION").reduce((sum, p) => sum + (p._sum.confirmedAmountCents ?? 0), 0);
+  return {
+    indicators: {
+      today,
+      upcoming,
+      pendingPayment: counts.PENDING_PAYMENT ?? 0,
+      confirmed: (counts.CONFIRMED ?? 0) + (counts.RESCHEDULED ?? 0),
+      rescheduled: counts.RESCHEDULED ?? 0,
+      completed: counts.COMPLETED ?? 0,
+      cancelled: counts.CANCELLED ?? 0,
+      noShow: counts.NO_SHOW ?? 0,
+      expired: counts.EXPIRED ?? 0,
+      pendingResolution: counts.PENDING_RESOLUTION ?? 0,
+      occupancyMinutesNext30Days: occupancy._sum.durationMinutes ?? 0,
+    },
+    byService: byServiceGroups
+      .map((g) => ({ serviceId: g.serviceId, serviceName: serviceName.get(g.serviceId) ?? "Servicio", count: g._count._all }))
+      .sort((a, b) => b.count - a.count),
+    revenue: {
+      sandboxPaidCents,
+      productionPaidCents,
+      realOperationsPaidCents: productionPaidCents,
+      note: "Los ingresos Sandbox se muestran separados y no representan cobros reales. Las reservas pendientes de pago no se contabilizan como ingresos.",
+    },
   };
 }

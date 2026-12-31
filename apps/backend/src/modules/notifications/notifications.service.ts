@@ -5,6 +5,7 @@ import { AppError } from "../../middleware/errorHandler.js";
 import type { PaymentScope } from "../payments/payments.service.js";
 import { decryptSecretJson, encryptSecretJson, sanitizeForStorage } from "../payments/payments.crypto.js";
 import { createDownloadToken, processPaymentConfirmed } from "../commerce/fulfillment.service.js";
+import { formatLocalTime, formatReadableDate } from "../bookings/bookings.time.js";
 import { smtpTransport, assertSmtpEnvironmentAllowed, assertSmtpHostAllowed, type SmtpConfigContext } from "./notifications.mail.js";
 import { DEFAULT_TEMPLATES, renderEmailTemplate, templateDataSchema, validateTemplateVariables, TEMPLATE_EVENTS } from "./notifications.templates.js";
 
@@ -118,7 +119,7 @@ export async function enqueueNotification(input: { tenantId: string; siteId: str
 }
 
 async function buildNotificationVariables(siteId: string, job: { event: string; orderId: string | null; recipientEmail: string; payload: Prisma.JsonValue }) {
-  const payload = (job.payload && typeof job.payload === "object" ? job.payload : {}) as { grantIds?: string[]; verificationToken?: string; resetToken?: string; encryptedToken?: string };
+  const payload = (job.payload && typeof job.payload === "object" ? job.payload : {}) as { grantIds?: string[]; verificationToken?: string; resetToken?: string; encryptedToken?: string; bookingId?: string };
   const siteCfg = await prisma.mailTransportConfig.findUnique({ where: { siteId_environment: { siteId, environment: "SANDBOX" } } });
   const siteUrl = (siteCfg?.siteUrl ?? env.STOREFRONT_PUBLIC_URL).replace(/\/+$/, "");
   const vars: Record<string, string> = { CUSTOMER_NAME: "Cliente", STORE_NAME: "Pao Barzallo", SUPPORT_EMAIL: siteCfg?.fromEmail ?? "info@paobarzallo.com", SITE_URL: siteUrl };
@@ -150,6 +151,24 @@ async function buildNotificationVariables(siteId: string, job: { event: string; 
     }
     if (firstUrl) vars.DOWNLOAD_URL = firstUrl;
     trusted.DOWNLOAD_LINKS = links.length ? `<ul style="padding-left:18px;margin:8px 0">${links.join("")}</ul>` : "";
+  }
+  if (payload.bookingId) {
+    const booking = await prisma.booking.findFirst({ where: { id: payload.bookingId, siteId } });
+    if (booking) {
+      const buyer = (booking.buyer && typeof booking.buyer === "object" ? booking.buyer : {}) as { firstName?: string; lastName?: string; email?: string };
+      vars.CUSTOMER_NAME = `${buyer.firstName ?? ""} ${buyer.lastName ?? ""}`.trim() || booking.buyerName || vars.CUSTOMER_NAME;
+      vars.BOOKING_NUMBER = booking.bookingNumber;
+      vars.BOOKING_DATE = formatReadableDate(booking.startsAt, booking.timezone);
+      vars.BOOKING_TIME = formatLocalTime(booking.startsAt, booking.timezone);
+      vars.BOOKING_TIMEZONE = booking.timezone;
+      vars.BOOKING_DURATION = `${booking.durationMinutes} minutos`;
+      vars.BOOKING_MODALITY = booking.modality === "IN_PERSON" ? "Presencial" : booking.modality === "HYBRID" ? "Híbrida" : "Virtual";
+      vars.BOOKING_SERVICE = booking.productNameSnapshot;
+      vars.BOOKING_STATUS = booking.status;
+      vars.BOOKING_URL = `${siteUrl}/mi-cuenta/asesorias`;
+      vars.MEETING_URL = ["CONFIRMED", "RESCHEDULED"].includes(booking.status) && booking.meetingUrl ? booking.meetingUrl : "";
+      vars.BOOKING_INSTRUCTIONS = "Puedes gestionar tu reserva desde Mis asesorías en tu cuenta.";
+    }
   }
   if (payload.encryptedToken) {
     const creds = decryptSecretJson(String(payload.encryptedToken)) as { token?: string };
@@ -188,6 +207,7 @@ export async function processNotificationJobs(limit = 5) {
         await tx.notificationDelivery.create({ data: { tenantId: job.tenantId, siteId: job.siteId, jobId: job.id, templateId: job.templateId, templateVersion: job.templateVersion, event: job.event, orderId: job.orderId, recipientEmail: job.recipientEmail, environment: job.environment, status: "ACCEPTED", attempts: job.attempts, transportMessageId: sent.messageId, sentAt: new Date() } });
         await tx.notificationEvent.create({ data: { tenantId: job.tenantId, siteId: job.siteId, type: "NOTIFICATION_ACCEPTED", aggregateId: job.id, payload: { event: job.event, templateVersion: job.templateVersion, recipientEmail: job.recipientEmail } as Prisma.InputJsonValue } });
         if (job.orderId && (job.event === "DIGITAL_DELIVERY" || job.event === "DOWNLOAD_ACCESS_RENEWED")) await tx.digitalFulfillment.updateMany({ where: { orderId: job.orderId, tenantId: job.tenantId, siteId: job.siteId }, data: { emailStatus: "SENT" } });
+        await tx.bookingReminder.updateMany({ where: { notificationJobId: job.id, tenantId: job.tenantId, siteId: job.siteId, status: "QUEUED" }, data: { status: "SENT", sentAt: new Date() } });
       });
       processed += 1;
     } catch (error) {
@@ -226,6 +246,19 @@ export async function processOutboxEvents(limit = 10) {
       const payload = (evt.payload && typeof evt.payload === "object" ? evt.payload : {}) as Record<string, unknown>;
       if (evt.type === "PAYMENT_CONFIRMED") {
         const orderId = String(payload.orderId ?? ""); const paymentId = String(payload.paymentId ?? "");
+        const { confirmBookingFromPaidOrder } = await import("../bookings/bookings.workflow.service.js");
+        const bookingResult = await confirmBookingFromPaidOrder(evt.tenantId, evt.siteId, { orderId, paymentId });
+        if (bookingResult.isBookingOrder) {
+          const order = await prisma.order.findFirst({ where: { id: orderId, tenantId: evt.tenantId, siteId: evt.siteId }, include: { items: true } });
+          if (order) {
+            const buyer = order.buyer as { email?: string; firstName?: string; lastName?: string };
+            if (bookingResult.confirmed) {
+              await enqueueNotification({ tenantId: evt.tenantId, siteId: evt.siteId, event: "PAYMENT_CONFIRMED", templateKey: "PAYMENT_CONFIRMED", orderId, recipientEmail: buyer.email ?? "", recipientName: `${buyer.firstName ?? ""} ${buyer.lastName ?? ""}`.trim(), dedupeKey: `payment-confirmed:${paymentId}:payment` });
+            } else if (bookingResult.bookingId) {
+              await prisma.notificationEvent.create({ data: { tenantId: evt.tenantId, siteId: evt.siteId, type: "BOOKING_PAYMENT_REQUIRES_RESOLUTION", aggregateId: bookingResult.bookingId, payload: { paymentId, orderId, reason: bookingResult.reason ?? null, incident: bookingResult.incident ?? null } as Prisma.InputJsonValue } });
+            }
+          }
+        } else {
         const result = await processPaymentConfirmed(evt.tenantId, evt.siteId, { orderId, paymentId });
         if (result.fulfilled) {
           const order = await prisma.order.findFirst({ where: { id: orderId, tenantId: evt.tenantId, siteId: evt.siteId }, include: { items: true } });
@@ -243,6 +276,10 @@ export async function processOutboxEvents(limit = 10) {
             }
           }
         }
+        }
+      } else if (["BOOKING_RECEIVED", "BOOKING_CONFIRMED", "BOOKING_RESCHEDULED", "BOOKING_CANCELLED", "BOOKING_MEETING_LINK"].includes(evt.type)) {
+        const { handleBookingOutboxNotification } = await import("../bookings/bookings.workflow.service.js");
+        await handleBookingOutboxNotification(evt as never);
       } else if (evt.type === "ORDER_RECEIVED") {
         const order = await prisma.order.findFirst({ where: { id: String(evt.aggregateId), tenantId: evt.tenantId, siteId: evt.siteId }, include: { items: true } });
         if (order && !order.items.every((i) => i.productType === "DIGITAL")) {
@@ -272,7 +309,7 @@ export async function processOutboxEvents(limit = 10) {
 
 export async function previewTemplate(scope: PaymentScope, input: unknown) {
   const data = validateTemplate(input);
-  const sampleVars = { CUSTOMER_NAME: "Cliente de ejemplo", ORDER_NUMBER: "ORD-2026-000000", ORDER_DATE: "21 de diciembre de 2026", PRODUCT_NAME: "Guía de ejemplo", TOTAL: "24.00", CURRENCY: "USD", PAYMENT_STATUS: "PAID", STORE_NAME: "Pao Barzallo", SUPPORT_EMAIL: "info@paobarzallo.com", SITE_URL: "https://ejemplo.invalid", ORDER_URL: "https://ejemplo.invalid/mi-cuenta", DOWNLOAD_URL: "https://ejemplo.invalid/mi-cuenta/descargas?token=PREVIEW", VERIFY_URL: "https://ejemplo.invalid/mi-cuenta/verificar?token=PREVIEW", RESET_URL: "https://ejemplo.invalid/mi-cuenta/restablecer?token=PREVIEW" };
+  const sampleVars = { CUSTOMER_NAME: "Cliente de ejemplo", ORDER_NUMBER: "ORD-2026-000000", ORDER_DATE: "21 de diciembre de 2026", PRODUCT_NAME: "Guía de ejemplo", TOTAL: "24.00", CURRENCY: "USD", PAYMENT_STATUS: "PAID", STORE_NAME: "Pao Barzallo", SUPPORT_EMAIL: "info@paobarzallo.com", SITE_URL: "https://ejemplo.invalid", ORDER_URL: "https://ejemplo.invalid/mi-cuenta", DOWNLOAD_URL: "https://ejemplo.invalid/mi-cuenta/descargas?token=PREVIEW", VERIFY_URL: "https://ejemplo.invalid/mi-cuenta/verificar?token=PREVIEW", RESET_URL: "https://ejemplo.invalid/mi-cuenta/restablecer?token=PREVIEW", BOOKING_NUMBER: "RES-2026-000000", BOOKING_DATE: "21 de diciembre de 2026", BOOKING_TIME: "10:00", BOOKING_TIMEZONE: "America/Guayaquil", BOOKING_DURATION: "60 minutos", BOOKING_MODALITY: "Virtual", BOOKING_SERVICE: "Asesoría de ejemplo", BOOKING_STATUS: "CONFIRMED", BOOKING_URL: "https://ejemplo.invalid/mi-cuenta/asesorias", MEETING_URL: "https://ejemplo.invalid/reunion-demo", BOOKING_INSTRUCTIONS: "Puedes gestionar tu reserva desde tu cuenta." };
   const trusted = { PRODUCTS_LIST: "<ul><li>Guía de ejemplo × 1 — $24.00 USD</li></ul>", DOWNLOAD_LINKS: "<ul><li><strong>Guía de ejemplo</strong> — <a href=\"#\">Descargar</a></li></ul>" };
   const assets = await prisma.mediaAsset.findMany({ where: { id: { in: [data.logoMediaId, data.headerImageMediaId].filter((x): x is string => Boolean(x)) }, tenantId: scope.tenantId, siteId: scope.siteId }, select: { id: true, fileName: true } });
   const base = `/api/uploads/${scope.tenantId}/${scope.siteId}/`;

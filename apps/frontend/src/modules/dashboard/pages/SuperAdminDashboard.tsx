@@ -101,9 +101,7 @@ export default function SuperAdminDashboard() {
       />
 
       <InfoBadge variant="info">
-        Fase 2: CMS implementado (Páginas, Editor visual Hero, Multimedia,
-        Identidad visual y Menús). Los módulos de comercio, reservas y gestión
-        restantes están pendientes de implementación.
+        Plataforma SaaS multicliente consolidada: CMS, comercio, pagos Sandbox, entrega digital, reservas, notificaciones y asistente de configuración. El diagnóstico técnico está disponible para superadministradores en Sistema → Diagnóstico.
       </InfoBadge>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

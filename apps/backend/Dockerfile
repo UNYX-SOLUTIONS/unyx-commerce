@@ -22,6 +22,12 @@ RUN pnpm --filter @unyx-commerce/backend prisma:generate
 
 RUN pnpm --filter @unyx-commerce/backend build
 
+RUN mkdir -p /data/uploads /data/private && chown -R node:node /data
+
+ENV NODE_ENV=production
+
+USER node
+
 EXPOSE 3000
 
 # Las migraciones y el seed NO se ejecutan aquí.

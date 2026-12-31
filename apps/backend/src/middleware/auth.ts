@@ -10,7 +10,7 @@ export function signToken(
   return jwt.sign(
     { sub: user.id, email: user.email, role: user.role, tenantId: user.tenantId },
     env.JWT_SECRET,
-    { expiresIn: "8h" }
+    { expiresIn: "8h", audience: "admin" }
   );
 }
 
@@ -25,7 +25,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return res.status(401).json({ message: "Token inválido o expirado" });
   }
 
-  if (typeof payload.sub !== "string") {
+  if (typeof payload.sub !== "string" || (payload.aud !== undefined && payload.aud !== "admin")) {
     return res.status(401).json({ message: "Token inválido" });
   }
 

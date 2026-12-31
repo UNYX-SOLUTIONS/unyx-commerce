@@ -23,6 +23,7 @@ const publicLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 
 paymentsStorefrontRouter.get("/:siteKey/orders/:orderNumber/payment-methods", publicLimiter, controller.publicPaymentMethods);
 paymentsStorefrontRouter.post("/:siteKey/orders/:orderNumber/payments", publicLimiter, controller.publicCreatePayment);
 paymentsStorefrontRouter.get("/:siteKey/orders/:orderNumber/payments/:paymentId", publicLimiter, controller.publicGetPayment);
+paymentsStorefrontRouter.post("/:siteKey/orders/:orderNumber/payments/:paymentId/sandbox-simulate", publicLimiter, controller.publicSimulateSandboxPayment);
 
 export const paymentsWebhookRouter = Router();
 paymentsWebhookRouter.post("/:provider/:configId", publicLimiter, controller.webhook);

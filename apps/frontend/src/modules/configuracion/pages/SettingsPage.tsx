@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import { KeyRound, LogOut, Palette, ShieldCheck, UserRound } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { HardDrive, KeyRound, LogOut, Palette, ShieldCheck, UserRound } from "lucide-react";
 
 import PageHeader from "@/components/common/PageHeader";
 import Card from "@/components/common/Card";
@@ -63,9 +63,16 @@ export default function SettingsPage() {
       />
 
       <InfoBadge variant="info">
-        La configuración general de la plataforma (marca, dominios y pasarelas)
-        se habilitará en una fase posterior.
+        La configuración general de la plataforma y el almacenamiento por sitio se administran desde sus módulos correspondientes. Las credenciales sensibles nunca se muestran en el navegador.
       </InfoBadge>
+
+      <Card hover={false} className="flex flex-wrap items-center justify-between gap-4 p-5">
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400"><HardDrive className="h-4 w-4" aria-hidden="true" /></span>
+          <div><h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">Almacenamiento</h2><p className="text-xs text-slate-500 dark:text-slate-400">Proveedor público/privado del sitio, conexión UNYX Storage, estadísticas y migración controlada.</p></div>
+        </div>
+        <Link to="/configuracion/almacenamiento" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">Abrir Almacenamiento</Link>
+      </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card hover={false} className="p-6">

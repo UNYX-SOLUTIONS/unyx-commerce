@@ -1,0 +1,23 @@
+{
+  "flow": "E - Gestión de cuenta",
+  "timestamp": "2026-12-30T20:57:04.052Z",
+  "email": "e2e.cuenta.1798664194905@demo.invalid",
+  "registrationMessageShown": true,
+  "verificationEmailSubject": "Verifica tu cuenta en Pao Barzallo",
+  "emailVerified": true,
+  "loginBlockedBeforeVerification": true,
+  "loginSucceededAfterVerification": true,
+  "profileLoadedRealData": true,
+  "profileUpdatedViaApi": true,
+  "passwordChangeOldRejected": true,
+  "passwordChangeNewAccepted": true,
+  "recoveryEmailSubject": "Restablece tu contraseña",
+  "resetOldPasswordRejected": true,
+  "resetNewPasswordAccepted": true,
+  "emailsCaptured": [
+    "Restablece tu contraseña",
+    "Tu contraseña fue actualizada",
+    "Verifica tu cuenta en Pao Barzallo"
+  ],
+  "passed": true
+}

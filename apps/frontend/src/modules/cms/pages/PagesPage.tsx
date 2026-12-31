@@ -191,6 +191,15 @@ export default function PagesPage() {
       ),
     },
     {
+      key: "kind",
+      label: "Tipo",
+      render: (page) => (
+        <span className="inline-flex rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+          {page.slug === "inicio" ? "Landing · Inicio" : page.slug === "politica-de-privacidad" || page.slug === "terminos-y-condiciones" ? "Interna · Legal" : "Página interna"}
+        </span>
+      ),
+    },
+    {
       key: "status",
       label: "Estado",
       render: (page) => (

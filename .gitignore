@@ -1,4 +1,4 @@
-# Dependencies
+﻿# Dependencies
 node_modules/
 **/node_modules/
 
@@ -46,4 +46,5 @@ backups/
 *.sql
 !apps/backend/prisma/migrations/**/*.sql
 
-backups/
+commerce-private/
+**/commerce-private/

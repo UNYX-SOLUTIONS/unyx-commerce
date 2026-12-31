@@ -1,5 +1,6 @@
 export { default as ActionButton } from "@/components/common/ActionButton";
 export { default as Card } from "@/components/common/Card";
+export { default as ConfirmDialog } from "@/components/common/ConfirmDialog";
 export { default as DataTable } from "@/components/common/DataTable";
 export type { DataTableColumn, DataTableProps } from "@/components/common/DataTable";
 export { default as EmptyState } from "@/components/common/EmptyState";

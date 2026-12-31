@@ -1,0 +1,158 @@
+{
+  "startedAt": "2026-12-30T20:15:42.005Z",
+  "base": "http://localhost:3001",
+  "siteKey": "pao-barzallo",
+  "scenarios": {
+    "concurrentHold": {
+      "slot": "2027-01-06T14:00:00.000Z",
+      "winnerStatus": 201,
+      "loserStatus": 409,
+      "loserBody": {
+        "error": "El horario seleccionado ya no está disponible",
+        "code": "SLOT_UNAVAILABLE"
+      }
+    },
+    "checkout": {
+      "orderNumber": "ORD-2026-000005",
+      "bookingNumber": "RES-2026-000005",
+      "status": "PENDING_PAYMENT",
+      "paymentStatus": "PENDING",
+      "totalCents": 5000,
+      "currency": "USD"
+    },
+    "paymentConfirmed": {
+      "orderNumber": "ORD-2026-000005",
+      "paymentId": "cmyakrf190055s414eiqr5962",
+      "simulateResult": "APPLIED",
+      "bookingStatus": "CONFIRMED",
+      "orderPaymentStatus": "PAID",
+      "localDate": "miércoles, 6 de enero de 2027",
+      "localTime": "09:00",
+      "timezone": "America/Guayaquil"
+    },
+    "reschedule": {
+      "bookingNumber": "RES-2026-000005",
+      "status": "RESCHEDULED",
+      "startsAt": "2027-01-06T15:00:00.000Z",
+      "previousStartsAt": "2027-01-06T14:00:00.000Z",
+      "rescheduleCount": 1,
+      "totalCents": 5000,
+      "orderPaymentStatus": "PAID",
+      "meetingUrl": "https://meet.example.invalid/validacion-pao-fase8"
+    },
+    "oldSlotReleased": {
+      "slot": "2027-01-06T14:00:00.000Z",
+      "availableAgain": true
+    },
+    "cancel": {
+      "bookingNumber": "RES-2026-000006",
+      "status": "CANCELLED",
+      "refundRequired": true,
+      "refundNote": "Reserva pagada cancelada: requiere revisión administrativa de reembolso o conciliación. No se ejecuta devolución automática.",
+      "orderPaymentStatus": "PAID"
+    },
+    "cancelledSlotReleased": {
+      "slot": "2027-01-06T16:00:00.000Z",
+      "availableAgain": true
+    },
+    "ics": {
+      "authorizedStatus": 200,
+      "unauthorizedStatus": 404,
+      "hasUid": true,
+      "hasTimezone": true,
+      "hasMeetingLink": true
+    },
+    "latePaymentConflict": {
+      "bookingNumber": "RES-2026-000007",
+      "expiredStatus": "EXPIRED",
+      "afterLatePaymentStatus": "PENDING_RESOLUTION",
+      "incidentReason": "Pago tardío: el recurso ya está ocupado por otra reserva o bloqueo activo; requiere resolución administrativa.",
+      "reconciliation": {
+        "status": "INCIDENT",
+        "issueType": "LATE_PAYMENT_BOOKING_CONFLICT",
+        "notes": "Pago tardío: el recurso ya está ocupado por otra reserva o bloqueo activo; requiere resolución administrativa."
+      },
+      "otherBuyerHoldActive": true
+    },
+    "persistenceAfterRestart": {
+      "process": "backend + worker reiniciados en host local",
+      "bookingNumber": "RES-2026-000009",
+      "status": "CONFIRMED",
+      "paymentStatus": "PAID",
+      "persisted": true
+    }
+  },
+  "emails": [
+    {
+      "subject": "Recibimos tu reserva RES-2026-000007",
+      "to": [
+        "valid.d.1798661751258@demo.invalid"
+      ],
+      "createdAt": "2026-12-30T15:15:51.935-05:00"
+    },
+    {
+      "subject": "Reserva cancelada · RES-2026-000006",
+      "to": [
+        "valid.c.1798661748099@demo.invalid"
+      ],
+      "createdAt": "2026-12-30T15:15:51.862-05:00"
+    },
+    {
+      "subject": "Reserva confirmada · RES-2026-000006",
+      "to": [
+        "valid.c.1798661748099@demo.invalid"
+      ],
+      "createdAt": "2026-12-30T15:15:51.802-05:00"
+    },
+    {
+      "subject": "Pago confirmado · ORD-2026-000006",
+      "to": [
+        "valid.c.1798661748099@demo.invalid"
+      ],
+      "createdAt": "2026-12-30T15:15:50.069-05:00"
+    },
+    {
+      "subject": "Recibimos tu reserva RES-2026-000006",
+      "to": [
+        "valid.c.1798661748099@demo.invalid"
+      ],
+      "createdAt": "2026-12-30T15:15:50.015-05:00"
+    },
+    {
+      "subject": "Reserva reprogramada · RES-2026-000005",
+      "to": [
+        "valid.a.1798661742547@demo.invalid"
+      ],
+      "createdAt": "2026-12-30T15:15:48.318-05:00"
+    },
+    {
+      "subject": "Enlace de reunión disponible · RES-2026-000005",
+      "to": [
+        "valid.a.1798661742547@demo.invalid"
+      ],
+      "createdAt": "2026-12-30T15:15:46.623-05:00"
+    },
+    {
+      "subject": "Reserva confirmada · RES-2026-000005",
+      "to": [
+        "valid.a.1798661742547@demo.invalid"
+      ],
+      "createdAt": "2026-12-30T15:15:46.52-05:00"
+    },
+    {
+      "subject": "Pago confirmado · ORD-2026-000005",
+      "to": [
+        "valid.a.1798661742547@demo.invalid"
+      ],
+      "createdAt": "2026-12-30T15:15:44.769-05:00"
+    },
+    {
+      "subject": "Recibimos tu reserva RES-2026-000005",
+      "to": [
+        "valid.a.1798661742547@demo.invalid"
+      ],
+      "createdAt": "2026-12-30T15:15:43.06-05:00"
+    }
+  ],
+  "finishedAt": "2026-12-30T20:15:59.565Z"
+}

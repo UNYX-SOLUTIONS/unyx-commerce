@@ -1,0 +1,132 @@
+{
+  "flow": "F - Aislamiento multicliente",
+  "timestamp": "2026-12-30T20:58:21.900Z",
+  "fixtureTenantId": "cmyam960u0000s450wdm1ayoi",
+  "fixtureSiteId": "cmyam960y0002s450p792brm7",
+  "controlsOk": true,
+  "allCrossTenantAttemptsBlocked": true,
+  "attempts": {
+    "control_public_site_b_page": {
+      "status": 200,
+      "blocked": true,
+      "code": null
+    },
+    "control_pao_own_setup": {
+      "status": 200,
+      "blocked": true,
+      "code": null
+    },
+    "admin_cross_site_scope_pages": {
+      "status": 403,
+      "blocked": true,
+      "code": "FORBIDDEN_TENANT"
+    },
+    "admin_cross_site_scope_setup": {
+      "status": 403,
+      "blocked": true,
+      "code": "FORBIDDEN_TENANT"
+    },
+    "admin_cross_site_scope_diagnostics": {
+      "status": 403,
+      "blocked": true,
+      "code": "FORBIDDEN_TENANT"
+    },
+    "admin_cross_site_scope_templates": {
+      "status": 403,
+      "blocked": true,
+      "code": "FORBIDDEN_TENANT"
+    },
+    "admin_cross_site_scope_orders": {
+      "status": 403,
+      "blocked": true,
+      "code": "FORBIDDEN_TENANT"
+    },
+    "admin_cross_page_by_id": {
+      "status": 404,
+      "blocked": true,
+      "code": "PAGE_NOT_FOUND"
+    },
+    "admin_cross_product_by_id": {
+      "status": 404,
+      "blocked": true,
+      "code": "PRODUCT_NOT_FOUND"
+    },
+    "admin_cross_order_by_id": {
+      "status": 404,
+      "blocked": true,
+      "code": "ORDER_NOT_FOUND"
+    },
+    "admin_cross_booking_by_id": {
+      "status": 404,
+      "blocked": true,
+      "code": "BOOKING_NOT_FOUND"
+    },
+    "admin_cross_asset_download": {
+      "status": 404,
+      "blocked": true,
+      "code": "ASSET_NOT_FOUND"
+    },
+    "admin_cross_order_fulfillment": {
+      "status": 404,
+      "blocked": true,
+      "code": "ORDER_NOT_FOUND"
+    },
+    "admin_cross_customer": {
+      "status": 200,
+      "blocked": true,
+      "code": null
+    },
+    "customer_cross_grant_token": {
+      "status": 404,
+      "blocked": true,
+      "code": "GRANT_NOT_FOUND"
+    },
+    "customer_cross_grant_file": {
+      "status": 400,
+      "blocked": true,
+      "code": "DOWNLOAD_TOKEN_REQUIRED"
+    },
+    "customer_cross_booking_id": {
+      "status": 404,
+      "blocked": true,
+      "code": "BOOKING_NOT_FOUND"
+    },
+    "customer_cross_page_slug": {
+      "status": 404,
+      "blocked": true,
+      "code": "PAGE_NOT_FOUND"
+    },
+    "customer_cross_site_account": {
+      "status": 401,
+      "blocked": true,
+      "code": "INVALID_TOKEN"
+    },
+    "admin_token_on_customer_portal": {
+      "status": 401,
+      "blocked": true,
+      "code": "INVALID_TOKEN"
+    },
+    "customer_token_on_admin_api": {
+      "status": 401,
+      "blocked": true,
+      "code": null
+    },
+    "admin_token_on_booking_mine": {
+      "status": 401,
+      "blocked": true,
+      "code": "CUSTOMER_AUTH_REQUIRED"
+    },
+    "public_order_b_without_token": {
+      "status": 404,
+      "blocked": true,
+      "code": "ORDER_NOT_FOUND"
+    },
+    "public_order_b_wrong_token": {
+      "status": 404,
+      "blocked": true,
+      "code": "ORDER_NOT_FOUND"
+    }
+  },
+  "failedChecks": [],
+  "passed": true
+}

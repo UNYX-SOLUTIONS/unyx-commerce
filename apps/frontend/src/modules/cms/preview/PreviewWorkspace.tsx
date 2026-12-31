@@ -19,6 +19,7 @@ export type PreviewZoomMode = "fit" | "manual";
 
 export interface PreviewWorkspaceProps {
   renderer: SitePreviewRenderer;
+  page: { slug: string; title: string; kind: "landing" | "internal" | "legal" };
   blocks: CmsBlock[];
   assets: Record<string, MediaAssetDto>;
   device: PreviewDeviceId;
@@ -35,6 +36,7 @@ export interface PreviewWorkspaceProps {
 
 export default function PreviewWorkspace({
   renderer,
+  page,
   blocks,
   assets,
   device,
@@ -93,19 +95,20 @@ export default function PreviewWorkspace({
     (force = false) => {
       const frame = iframeRef.current;
       if (!frame?.contentWindow) return;
-      const serialized = JSON.stringify({ blocks, assets });
+      const serialized = JSON.stringify({ page, blocks, assets });
       if (!force && serialized === lastPayloadRef.current) return;
       lastPayloadRef.current = serialized;
       frame.contentWindow.postMessage(
         {
           type: "unyx:preview:content",
+          page,
           blocks,
           assets,
         },
         targetOrigin
       );
     },
-    [assets, blocks, targetOrigin]
+    [assets, blocks, page, targetOrigin]
   );
 
   useEffect(() => {

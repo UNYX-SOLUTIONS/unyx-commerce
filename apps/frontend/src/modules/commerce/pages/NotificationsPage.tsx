@@ -10,10 +10,12 @@ import EmptyState from "@/components/common/EmptyState";
 import InfoBadge from "@/components/common/InfoBadge";
 import { useCmsSite } from "@/modules/cms/hooks/useCmsSite";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
 import { getApiErrorMessage } from "@/utils/apiError";
 import { getMailConfig, getTemplate, listDeliveries, listRules, listTemplates, previewTemplate, publishTemplate, restoreTemplate, saveMailConfig, saveTemplateDraft, sendTemplateTest, testMailConfig, updateRule, type DeliveryRow, type MailConfigDto, type RuleDto, type TemplateDataDto, type TemplateDetail, type TemplateSummary } from "../services/notificationsService";
+import { getWorkerDiagnostics, retryFailedWork, type WorkerDiagnostics } from "@/modules/configuracion/services/systemService";
 
-type Tab = "templates" | "deliveries" | "rules" | "mail";
+type Tab = "templates" | "deliveries" | "rules" | "mail" | "diagnostics";
 const emptyTemplate: TemplateDataDto = { subject: "", preheader: "", heading: "", body: "", secondaryText: "", buttonLabel: "", buttonVariable: "NONE", footerText: "", signature: "Pao Barzallo.", contactEmail: "info@paobarzallo.com", colors: { primary: "#390c0e", accent: "#F5ECC7", background: "#f6f2eb", text: "#282322" }, logoMediaId: null, headerImageMediaId: null };
 const input = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900";
 const label = "block text-[11px] font-semibold text-slate-600 dark:text-slate-300";
@@ -22,6 +24,8 @@ export default function NotificationsPage() {
   const { tenantId, siteId, ready } = useCmsSite();
   const scope = useMemo(() => ({ tenantId: tenantId ?? "", siteId: siteId ?? "" }), [tenantId, siteId]);
   const { showSuccess, showError } = useToast();
+  const { user } = useAuth();
+  const canSeeDiagnostics = user?.role === "SUPER_ADMIN";
   const [tab, setTab] = useState<Tab>("templates");
   const [loading, setLoading] = useState(true);
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
@@ -37,6 +41,9 @@ export default function NotificationsPage() {
   const [previewDevice, setPreviewDevice] = useState<"desktop" | "mobile">("desktop");
   const [saving, setSaving] = useState(false);
   const [deliverySearch, setDeliverySearch] = useState(""); const [deliveryStatus, setDeliveryStatus] = useState("");
+  const [diagnostics, setDiagnostics] = useState<WorkerDiagnostics | null>(null);
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   const load = useCallback(async () => {
     if (!ready) return;
@@ -49,6 +56,22 @@ export default function NotificationsPage() {
     finally { setLoading(false); }
   }, [ready, scope, deliverySearch, deliveryStatus, showError]);
   useEffect(() => { void load(); }, [load]);
+  const loadDiagnostics = useCallback(async () => {
+    if (!ready) return;
+    try { setDiagnosticsLoading(true); setDiagnostics(await getWorkerDiagnostics(scope)); }
+    catch (e) { showError(getApiErrorMessage(e, "No fue posible cargar el diagnóstico del worker.")); }
+    finally { setDiagnosticsLoading(false); }
+  }, [ready, scope, showError]);
+  useEffect(() => { if (tab === "diagnostics") void loadDiagnostics(); }, [tab, loadDiagnostics]);
+  const retryDiagnostics = async (input: { outboxIds?: string[]; notificationJobIds?: string[] }) => {
+    try {
+      setRetrying(true);
+      const result = await retryFailedWork(scope, input);
+      showSuccess(`Reintentos encolados: ${result.outboxRetried} outbox, ${result.notificationJobsRetried} notificaciones.`);
+      await loadDiagnostics();
+    } catch (e) { showError(getApiErrorMessage(e, "No fue posible reintentar los trabajos fallidos.")); }
+    finally { setRetrying(false); }
+  };
 
   const openTemplate = async (t: TemplateSummary) => {
     try { const detail = await getTemplate(scope, t.id); setEditing(detail); setData(detail.draft); setPreview(null); setEditorOpen(true); } catch (e) { showError(getApiErrorMessage(e, "No fue posible abrir la plantilla.")); }
@@ -68,7 +91,7 @@ export default function NotificationsPage() {
       <PageHeader title="Notificaciones" subtitle="Plantillas, historial de envíos, automatizaciones y correo SMTP Sandbox local (Mailpit)." />
       <InfoBadge variant="warning">Solo Sandbox/pruebas local. No se envían correos reales; el transporte SMTP de producción está bloqueado.</InfoBadge>
       <div className="flex flex-wrap gap-1 border-b border-slate-200 pb-2 dark:border-slate-800">
-        {([{ id: "templates", l: "Plantillas" }, { id: "deliveries", l: "Historial de envíos" }, { id: "rules", l: "Automatizaciones" }, { id: "mail", l: "Configuración de correo" }] as Array<{ id: Tab; l: string }>).map((t) => <button key={t.id} type="button" aria-label={t.l} onClick={() => setTab(t.id)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${tab === t.id ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>{t.l}</button>)}
+        {([{ id: "templates", l: "Plantillas" }, { id: "deliveries", l: "Historial de envíos" }, { id: "rules", l: "Automatizaciones" }, { id: "mail", l: "Configuración de correo" }, ...(canSeeDiagnostics ? [{ id: "diagnostics" as Tab, l: "Diagnóstico del worker" }] : [])] as Array<{ id: Tab; l: string }>).map((t) => <button key={t.id} type="button" aria-label={t.l} onClick={() => setTab(t.id)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${tab === t.id ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>{t.l}</button>)}
       </div>
 
       {tab === "templates" && <Card hover={false} className="p-4 sm:p-5">{loading ? <SkeletonLoader count={4} /> : <DataTable headers={[
@@ -117,6 +140,34 @@ export default function NotificationsPage() {
           <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={mailForm.enabled} onChange={(e) => setMailForm({ ...mailForm, enabled: e.target.checked })} />Habilitado Sandbox</label>
         </div>
         <div className="flex flex-wrap items-end gap-2"><div><label className={label}>Destinatario autorizado de prueba</label><input aria-label="Destinatario de prueba" className={input} value={testRecipient} onChange={(e) => setTestRecipient(e.target.value)} /></div><ActionButton size="sm" onClick={() => void saveMail()} disabled={saving}>Guardar configuración</ActionButton><ActionButton size="sm" variant="success" onClick={() => void testMail()} disabled={saving}>Enviar correo de prueba</ActionButton></div>
+      </Card>}
+
+      {tab === "diagnostics" && canSeeDiagnostics && <Card hover={false} className="space-y-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><h2 className="font-display text-base font-bold">Diagnóstico del worker y tareas en segundo plano</h2><p className="text-xs text-slate-500 dark:text-slate-400">Datos del sitio actual. Los errores se muestran redactados sin secretos ni destinatarios completos.</p></div>
+          <ActionButton size="sm" variant="secondary" onClick={() => void loadDiagnostics()} disabled={diagnosticsLoading}>{diagnosticsLoading ? "Actualizando…" : "Actualizar diagnóstico"}</ActionButton>
+        </div>
+        {diagnosticsLoading && !diagnostics ? <SkeletonLoader count={4} /> : diagnostics && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"><p className="text-[11px] font-semibold uppercase text-slate-500">Outbox</p><p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{Object.entries(diagnostics.outbox.counts).map(([k, v]) => `${k}: ${v}`).join(" · ") || "Sin eventos"}</p><p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">Leases vencidos: {diagnostics.outbox.staleLeases.length}</p></div>
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"><p className="text-[11px] font-semibold uppercase text-slate-500">Notificaciones</p><p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{Object.entries(diagnostics.notifications.counts).map(([k, v]) => `${k}: ${v}`).join(" · ") || "Sin trabajos"}</p><p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">Leases vencidos: {diagnostics.notifications.staleLeases.length}</p></div>
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"><p className="text-[11px] font-semibold uppercase text-slate-500">Recordatorios</p><p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{Object.entries(diagnostics.reminders.counts).map(([k, v]) => `${k}: ${v}`).join(" · ") || "Sin recordatorios"}</p><p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">Pendientes vencidos: {diagnostics.reminders.overduePending}</p></div>
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"><p className="text-[11px] font-semibold uppercase text-slate-500">Incidencias financieras</p><p className="mt-1 font-display text-xl font-bold text-slate-900 dark:text-slate-100">{diagnostics.financialIncidents.count}</p><p className="mt-1 text-[11px] text-slate-500">Cumplimiento digital: {Object.entries(diagnostics.digitalFulfillment.counts).map(([k, v]) => `${k}: ${v}`).join(" · ") || "—"}</p></div>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div>
+                <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold">Outbox fallidos</h3>{diagnostics.outbox.failed.length > 0 && <ActionButton size="sm" variant="secondary" disabled={retrying} onClick={() => void retryDiagnostics({ outboxIds: diagnostics.outbox.failed.map((row) => row.id) })}>Reintentar fallidos</ActionButton>}</div>
+                {diagnostics.outbox.failed.length === 0 ? <EmptyState title="Sin outbox fallidos" description="Los eventos pendientes o procesados correctamente no requieren acción." /> : <div className="space-y-2">{diagnostics.outbox.failed.map((row) => <div key={row.id} className="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800"><p className="font-semibold text-slate-800 dark:text-slate-100">{row.type} · {row.attempts}/{row.maxAttempts}</p><p className="mt-1 text-slate-500">{row.lastError ?? "Sin detalle"}</p><p className="mt-1 text-[10px] text-slate-400">{new Date(row.updatedAt).toLocaleString()}</p></div>)}</div>}
+              </div>
+              <div>
+                <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold">Notificaciones fallidas / inciertas</h3>{diagnostics.notifications.failed.some((row) => row.status === "FAILED") && <ActionButton size="sm" variant="secondary" disabled={retrying} onClick={() => void retryDiagnostics({ notificationJobIds: diagnostics.notifications.failed.filter((row) => row.status === "FAILED").map((row) => row.id) })}>Reintentar fallidas</ActionButton>}</div>
+                {diagnostics.notifications.failed.length === 0 ? <EmptyState title="Sin notificaciones fallidas" description="Los envíos aceptados o pendientes aparecerán en el historial." /> : <div className="space-y-2">{diagnostics.notifications.failed.map((row) => <div key={row.id} className="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800"><p className="font-semibold text-slate-800 dark:text-slate-100">{row.event} · {row.status} · {row.attempts}/{row.maxAttempts}</p><p className="mt-1 text-slate-500">{row.recipientEmailMasked} · {row.lastError ?? "Sin detalle"}</p><p className="mt-1 text-[10px] text-slate-400">{new Date(row.updatedAt).toLocaleString()}</p></div>)}</div>}
+                <p className="mt-2 text-[11px] text-slate-400">Los envíos en estado incierto no se reintentan automáticamente para evitar correos duplicados.</p>
+              </div>
+            </div>
+          </>
+        )}
       </Card>}
 
       <Modal open={editorOpen} onClose={() => !saving && setEditorOpen(false)} title={editing ? `Editor de plantilla · ${editing.name}` : "Editor de plantilla"} size="4xl">

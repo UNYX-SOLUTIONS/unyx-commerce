@@ -1,4 +1,5 @@
 ﻿import {
+  Activity,
   BarChart3,
   Bell,
   Building2,
@@ -7,8 +8,10 @@
   CreditCard,
   FileText,
   Globe,
+  HardDrive,
   Image as ImageIcon,
   LayoutDashboard,
+  ListChecks,
   Menu as MenuIcon,
   Package,
   Palette,
@@ -41,7 +44,9 @@ export const navigationGroups: NavigationGroup[] = [
     label: "General",
     items: [
       { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
+      { label: "Asistente de configuración", to: "/configuracion-inicial", icon: ListChecks },
       { label: "Clientes", to: "/clientes", icon: Building2, roles: ["SUPER_ADMIN"] },
+      { label: "Diagnóstico del sistema", to: "/sistema/diagnostico", icon: Activity, roles: ["SUPER_ADMIN"] },
     ],
   },
   {
@@ -80,6 +85,7 @@ export const navigationGroups: NavigationGroup[] = [
       { label: "Reportes", to: "/gestion/reportes", icon: BarChart3 },
       { label: "Integraciones", to: "/gestion/integraciones", icon: Plug },
       { label: "Configuración", to: "/configuracion", icon: Settings },
+      { label: "Almacenamiento", to: "/configuracion/almacenamiento", icon: HardDrive },
       {
         label: "Usuarios y permisos",
         to: "/gestion/usuarios-permisos",

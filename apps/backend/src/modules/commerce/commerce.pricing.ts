@@ -10,6 +10,8 @@ export interface ProductOfferSource {
   currency: string;
   type: string;
   taxConfig?: unknown;
+  bookingReady?: boolean;
+  bookingReason?: string | null;
 }
 
 export interface ProductOffer {
@@ -22,6 +24,7 @@ export interface ProductOffer {
   availability: OfferAvailability;
   taxConfig: unknown;
   pricePending: boolean;
+  bookingReady?: boolean;
 }
 
 /**
@@ -40,6 +43,7 @@ export function evaluateProductOffer(product: ProductOfferSource): ProductOffer 
     availability: product.availability,
     taxConfig: product.taxConfig ?? null,
     pricePending,
+    bookingReady: product.type === "BOOKABLE_SERVICE" ? product.bookingReady : undefined,
   };
   if (product.status !== "PUBLISHED") return { ...base, reason: "NOT_PUBLISHED" };
   if (!product.visible) return { ...base, reason: "HIDDEN" };
@@ -51,6 +55,9 @@ export function evaluateProductOffer(product: ProductOfferSource): ProductOffer 
   if (!/^[A-Za-z]{3}$/.test(product.currency)) return { ...base, reason: "INVALID_CURRENCY" };
   if (product.compareAtPriceCents !== null && product.priceCents !== null && product.compareAtPriceCents <= product.priceCents) {
     return { ...base, reason: "INVALID_PROMOTIONAL_PRICE" };
+  }
+  if (product.type === "BOOKABLE_SERVICE" && product.bookingReady === false) {
+    return { ...base, reason: product.bookingReason ?? "BOOKING_SERVICE_INCOMPLETE" };
   }
   return { ...base, purchasable: true, reason: null };
 }

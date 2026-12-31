@@ -3,20 +3,21 @@ import jwt from "jsonwebtoken";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
 import { env } from "../../config/env.js";
+import { isDevTestBlocked } from "../../config/environment.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import type { SiteScope } from "../cms/scope.js";
 import { buildCartContexts } from "./commerce.cart.service.js";
 import { computeCartState } from "./commerce.checkout.js";
 import { deriveOrderAccessToken, sha256 } from "./commerce.tokens.js";
 
-export interface CustomerActor { id: string; email: string; tenantId: string; siteId: string }
+export interface CustomerActor { id: string; email: string; tenantId: string; siteId: string; sessionVersion?: number }
 export function signCustomerToken(c: CustomerActor): string {
-  return jwt.sign({ sub: c.id, email: c.email, aud: "customer", tenantId: c.tenantId, siteId: c.siteId }, env.JWT_SECRET, { expiresIn: "7d" });
+  return jwt.sign({ sub: c.id, email: c.email, aud: "customer", tenantId: c.tenantId, siteId: c.siteId, sv: c.sessionVersion ?? 0 }, env.JWT_SECRET, { expiresIn: "7d" });
 }
 export function verifyCustomerToken(token: string): CustomerActor {
   const payload = jwt.verify(token, env.JWT_SECRET) as jwt.JwtPayload;
   if (payload.aud !== "customer" || typeof payload.sub !== "string" || typeof payload.siteId !== "string" || typeof payload.tenantId !== "string") throw new AppError(401, "INVALID_TOKEN", "Sesión de cliente inválida");
-  return { id: payload.sub, email: String(payload.email ?? ""), tenantId: payload.tenantId, siteId: payload.siteId };
+  return { id: payload.sub, email: String(payload.email ?? ""), tenantId: payload.tenantId, siteId: payload.siteId, sessionVersion: typeof payload.sv === "number" ? payload.sv : 0 };
 }
 
 export async function registerCustomer(scope: SiteScope, input: { firstName: string; lastName: string; email: string; password: string; phone: string; marketingOptIn: boolean }) {
@@ -26,7 +27,7 @@ export async function registerCustomer(scope: SiteScope, input: { firstName: str
   if (existing) return { message: "Si el correo puede registrarse, recibirás instrucciones de verificación. No se han vinculado pedidos anteriores." };
   const passwordHash = await bcrypt.hash(input.password, 10);
   const created = await prisma.customer.create({ data: { tenantId: scope.tenantId, siteId: scope.siteId, email, firstName: input.firstName, lastName: input.lastName, phone: input.phone || null, passwordHash, accountStatus: "ACTIVE", marketingOptIn: input.marketingOptIn } });
-  return { message: "Cuenta creada. La verificación de correo queda pendiente de configurar el proveedor de correo.", token: signCustomerToken({ id: created.id, email: created.email, tenantId: scope.tenantId, siteId: scope.siteId }) };
+  return { message: "Cuenta creada. La verificación de correo queda pendiente de configurar el proveedor de correo.", token: signCustomerToken({ id: created.id, email: created.email, tenantId: scope.tenantId, siteId: scope.siteId, sessionVersion: created.sessionVersion }) };
 }
 
 export async function loginCustomer(scope: SiteScope, input: { email: string; password: string }) {
@@ -34,7 +35,7 @@ export async function loginCustomer(scope: SiteScope, input: { email: string; pa
   const ok = customer?.passwordHash ? await bcrypt.compare(input.password, customer.passwordHash) : false;
   if (!customer || !ok || customer.accountStatus !== "ACTIVE") throw new AppError(401, "INVALID_CREDENTIALS", "Credenciales inválidas");
   await prisma.customer.update({ where: { id: customer.id }, data: { lastActivityAt: new Date() } });
-  return { token: signCustomerToken({ id: customer.id, email: customer.email, tenantId: scope.tenantId, siteId: scope.siteId }), customer: { id: customer.id, email: customer.email, firstName: customer.firstName, lastName: customer.lastName } };
+  return { token: signCustomerToken({ id: customer.id, email: customer.email, tenantId: scope.tenantId, siteId: scope.siteId, sessionVersion: customer.sessionVersion }), customer: { id: customer.id, email: customer.email, firstName: customer.firstName, lastName: customer.lastName } };
 }
 export async function requestPasswordRecovery(scope: SiteScope, email: string) {
   await prisma.customer.findUnique({ where: { siteId_email: { siteId: scope.siteId, email: email.trim().toLowerCase() } }, select: { id: true } });
@@ -82,6 +83,9 @@ export async function createOrder(scope: SiteScope, input: { firstName: string; 
       const cart = await tx.cart.findFirst({ where: { id: cartId!, tenantId: scope.tenantId, siteId: scope.siteId, status: "ACTIVE" }, include: { items: true } });
       if (!cart || cart.items.length === 0) throw new AppError(409, "CART_EMPTY", "El carrito está vacío");
       const contexts = await buildCartContexts(scope, cart.items.map((i) => i.productId), tx);
+      if (cart.items.some((item) => isDevTestBlocked(contexts.get(item.productId)?.product.attributes))) {
+        throw new AppError(409, "PRODUCT_NOT_AVAILABLE", "Uno de los productos del carrito no está disponible en este entorno");
+      }
       const summary = computeCartState(cart.items.map((i) => ({ id: i.id, productId: i.productId, variantId: i.variantId, quantity: i.quantity, unitPriceCents: i.unitPriceCents, currency: i.currency })), contexts);
       if (summary.issues.length > 0) throw new AppError(409, summary.issues[0]!.code, summary.issues[0]!.message);
       if (summary.currency !== input.expectedCurrency.toUpperCase() || summary.totalCents !== input.expectedTotalCents) {

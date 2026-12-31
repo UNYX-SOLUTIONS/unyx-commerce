@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Prisma, type Product, type ProductCategory } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { env } from "../../config/env.js";
-import { getPrivateUploadRoot } from "../../config/uploads.js";
+import { isDevTestBlocked } from "../../config/environment.js";
+import { deleteObject, getObject, putObject } from "../../storage/storage.service.js";
 import type { SiteScope } from "../cms/scope.js";
 import { evaluateProductOffer } from "./commerce.pricing.js";
 
@@ -244,8 +244,7 @@ export async function deleteCategory(scope: SiteScope, id: string) {
   return { id };
 }
 
-// Digital assets (private)
-function privateRoot() { return getPrivateUploadRoot(); }
+// Digital assets (private, mediante abstracción de almacenamiento)
 const DIGITAL_EXT_MIME: Record<string, string[]> = {
   ".pdf": ["application/pdf"],
   ".zip": ["application/zip", "application/x-zip-compressed"],
@@ -281,11 +280,15 @@ export async function uploadDigitalAsset(scope: SiteScope, productId: string, ac
   if (!product) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
   const ext = validateDigitalFile(file);
   const fileName = `${randomUUID()}${ext}`;
-  const dir = path.join(privateRoot(), scope.tenantId, scope.siteId, productId);
-  await mkdir(dir, { recursive: true });
-  const target = path.join(dir, fileName);
-  if (!path.resolve(target).startsWith(path.resolve(dir) + path.sep)) throw new AppError(400, "INVALID_FILE_PATH", "Ruta de archivo inválida");
-  await writeFile(target, file.buffer, { flag: "wx" });
+  const privateKey = `${scope.tenantId}/${scope.siteId}/${productId}/${fileName}`;
+  await putObject(scope, "private", privateKey, file.buffer, {
+    contentType: file.mimetype,
+    originalName: path.basename(file.originalname).slice(0, 200),
+    category: "general_document",
+    externalEntityType: "digital_asset",
+    externalEntityId: privateKey,
+    metadata: { productId },
+  });
   const checksum = createHash("sha256").update(file.buffer).digest("hex");
   const latest = await prisma.digitalAsset.findFirst({ where: { productId, tenantId: scope.tenantId, siteId: scope.siteId }, orderBy: { version: "desc" }, select: { version: true } });
   await prisma.$transaction([
@@ -298,10 +301,7 @@ export async function uploadDigitalAsset(scope: SiteScope, productId: string, ac
 export async function readDigitalAsset(scope: SiteScope, productId: string, assetId: string) {
   const asset = await prisma.digitalAsset.findFirst({ where: { id: assetId, productId, tenantId: scope.tenantId, siteId: scope.siteId } });
   if (!asset) throw new AppError(404, "ASSET_NOT_FOUND", "Archivo digital no encontrado");
-  const base = path.resolve(privateRoot(), scope.tenantId, scope.siteId, productId);
-  const filePath = path.resolve(base, asset.fileName);
-  if (!filePath.startsWith(base + path.sep)) throw new AppError(400, "INVALID_FILE_PATH", "Ruta de archivo inválida");
-  const buffer = await readFile(filePath);
+  const buffer = await getObject(scope, "private", `${scope.tenantId}/${scope.siteId}/${productId}/${asset.fileName}`);
   const checksum = createHash("sha256").update(buffer).digest("hex");
   if (checksum !== asset.checksum) throw new AppError(409, "ASSET_CORRUPTED", "La integridad del archivo no coincide con su checksum");
   return { asset, buffer };
@@ -313,9 +313,7 @@ export async function deleteDigitalAsset(scope: SiteScope, productId: string, as
   const product = await prisma.product.findFirst({ where: { id: productId, tenantId: scope.tenantId, siteId: scope.siteId } });
   if (product?.status === "PUBLISHED") throw new AppError(409, "ASSET_PUBLISHED_PROTECTED", "No se pueden eliminar versiones históricas de un producto publicado");
   await prisma.digitalAsset.delete({ where: { id: assetId } });
-  const base = path.resolve(privateRoot(), scope.tenantId, scope.siteId, productId);
-  const target = path.resolve(base, asset.fileName);
-  if (target.startsWith(base + path.sep)) await unlink(target).catch(() => undefined);
+  await deleteObject(scope, "private", `${scope.tenantId}/${scope.siteId}/${productId}/${asset.fileName}`).catch(() => undefined);
   return { id: assetId };
 }
 function publicProduct(p: Product): Record<string, unknown> & { slug: string; name: string; sortOrder: number; featured: boolean; visible: boolean; priceCents: number | null; categoryIds: string[]; primaryImageId: string | null; images: unknown[]; relatedProductIds: string[] } {
@@ -342,7 +340,7 @@ export async function getStorefrontCatalog(scope: SiteScope, query: { category?:
   const rows = await prisma.product.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId, status: "PUBLISHED" }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
   let items = rows
     .map(publicProduct)
-    .filter((p) => p.visible === true)
+    .filter((p) => p.visible === true && !isDevTestBlocked(p.attributes))
     .map((p) => ({ ...p, categoryIds: (p.categoryIds ?? []).filter((id) => publishedCategoryIds.has(id)) }))
     .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0) || String(a.name).localeCompare(String(b.name)));
   if (query.featured) items = items.filter((p) => p.featured === true);
@@ -379,13 +377,13 @@ export async function getStorefrontProduct(scope: SiteScope, slug: string) {
   const p = await prisma.product.findFirst({ where: { tenantId: scope.tenantId, siteId: scope.siteId, slug, status: "PUBLISHED" } });
   if (!p) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
   const snap0 = publicProduct(p) as Record<string, unknown> & { relatedProductIds?: string[]; visible?: boolean };
-  if (snap0.visible !== true) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
+  if (snap0.visible !== true || isDevTestBlocked(snap0.attributes)) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
   const relatedIds = (snap0.relatedProductIds ?? []) as string[];
   const relatedRows = relatedIds.length ? await prisma.product.findMany({ where: { id: { in: relatedIds }, tenantId: scope.tenantId, siteId: scope.siteId, status: "PUBLISHED" } }) : [];
   const relatedById = new Map(relatedRows.map((r) => [r.id, publicProduct(r)]));
   const related = relatedIds
     .map((id) => relatedById.get(id))
-    .filter((item): item is NonNullable<typeof item> => Boolean(item && item.visible === true))
+    .filter((item): item is NonNullable<typeof item> => Boolean(item && item.visible === true && !isDevTestBlocked(item.attributes)))
     .map((item) => ({ ...item, offer: evaluateProductOffer({ ...(item as object), status: "PUBLISHED" } as never) }));
   const snap: Record<string, unknown> = { ...(snap0 as Record<string, unknown>), offer: evaluateProductOffer({ ...(snap0 as object), status: "PUBLISHED" } as never) };
   const assetIds2 = new Set<string>();

@@ -149,3 +149,12 @@ VITE_UNYX_PREVIEW_ORIGINS=http://localhost:5173,http://localhost:8090
   renderers/inspectores para ellas.
 - La web de producción de Pao Barzallo no fue modificada ni conectada.
 - No se implementaron carrito, pagos ni reservas.
+
+## 8. Fase 8 — Reservas reales de Pao (2026-12-30)
+- Los botones “Agenda ya” de asesorías y visas abren `BookingModal` conectado a `/api/v1/storefront/sites/pao-barzallo/bookings/*`; el modal consulta servicio/precio/duración desde Productos, disponibilidad real con zona horaria, crea `BookingHold`, valida preguntas/formulario y genera pedido de reserva.
+- Nuevas rutas Pao: `/checkout/reserva` (pago Sandbox cuando existe método habilitado o aviso de pago pendiente) y `/checkout/reserva/confirmacion` (estado verificado, enlace autorizado e invitación `.ics`).
+- `AccountAdvisoriesPage` y `ReservationManageModal` usan reservas reales (`GET /bookings/mine`, reprogramación/cancelación según política, descarga ICS, enlace de reunión privado); se eliminó el contenido demo de reservas.
+- `AccountProfilePage` usa la API real del portal (`getPortalAccount`, `updatePortalProfile`, `changePortalPassword`) y el formulario de cambio de contraseña; se eliminaron campos/datos demo engañosos.
+- El cliente de API (`src/commerce/bookingApi.ts`) centraliza reservas, pagos Sandbox y almacenamiento temporal del checkout. `PaoCatalogProvider` excluye de la landing los productos `attributes.devTest=true` para que el servicio ficticio de validación no altere el diseño público.
+- Los servicios reales de Pao sin configuración completa (por ejemplo configuración tributaria pendiente o visas sin precio/duración) muestran un mensaje claro de indisponibilidad y no generan reservas comerciales; los horarios/políticas de prueba están marcados como datos de desarrollo.
+- Confirmación: los correos y enlaces se validan en servidor; `BookingModal` no afirma confirmación hasta recibir estado `CONFIRMED`/`RESCHEDULED` desde el backend. La Fase 7C (pasarela real) sigue pendiente.

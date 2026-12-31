@@ -174,10 +174,55 @@ export default function TenantDashboardPage() {
       />
 
       <InfoBadge variant="info">
-        Los módulos comerciales, de sitio web y reservas aún no están
-        implementados. Este dashboard muestra únicamente información real de la
-        configuración del cliente y el estado de la entrega.
+        Indicadores reales del cliente. Los ingresos Sandbox se muestran separados de operaciones reales y las reservas pendientes de pago no se contabilizan como ingresos.
       </InfoBadge>
+
+      {dashboard.bookings && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">Indicadores de reservas</h2>
+            <Link to="/reservas/calendario" className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">Abrir calendario</Link>
+          </div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+            {[
+              { label: "Hoy", value: dashboard.bookings.indicators.today },
+              { label: "Próximas", value: dashboard.bookings.indicators.upcoming },
+              { label: "Pendientes de pago", value: dashboard.bookings.indicators.pendingPayment },
+              { label: "Confirmadas", value: dashboard.bookings.indicators.confirmed },
+              { label: "Completadas", value: dashboard.bookings.indicators.completed },
+              { label: "Canceladas", value: dashboard.bookings.indicators.cancelled },
+              { label: "No asistidas", value: dashboard.bookings.indicators.noShow },
+            ].map((item) => (
+              <div key={item.label} className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{item.label}</p>
+                <p className="mt-1 text-xl font-bold text-slate-900 dark:text-slate-100">{item.value}</p>
+              </div>
+            ))}
+          </div>
+          <div className="grid gap-4 lg:grid-cols-3">
+            <Card hover={false} className="p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Tiempo de ocupación (próximos 30 días)</p>
+              <p className="mt-1 font-display text-2xl font-bold text-slate-900 dark:text-slate-100">{dashboard.bookings.indicators.occupancyMinutesNext30Days} min</p>
+            </Card>
+            <Card hover={false} className="p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Ingresos cobrados Sandbox (pruebas)</p>
+              <p className="mt-1 font-display text-2xl font-bold text-amber-700 dark:text-amber-300">${(dashboard.bookings.revenue.sandboxPaidCents / 100).toFixed(2)}</p>
+            </Card>
+            <Card hover={false} className="p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Ingresos cobrados reales</p>
+              <p className="mt-1 font-display text-2xl font-bold text-emerald-700 dark:text-emerald-300">${(dashboard.bookings.revenue.realOperationsPaidCents / 100).toFixed(2)}</p>
+            </Card>
+          </div>
+          {dashboard.bookings.byService.length > 0 && (
+            <Card hover={false} className="p-4">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Reservas por servicio</p>
+              <div className="flex flex-wrap gap-2">
+                {dashboard.bookings.byService.map((row) => <span key={row.serviceId} className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">{row.serviceName}: {row.count}</span>)}
+              </div>
+            </Card>
+          )}
+        </section>
+      )}
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard

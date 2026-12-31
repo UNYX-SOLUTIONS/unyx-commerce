@@ -55,9 +55,33 @@ export interface PlatformModule {
   status: ModuleImplementationStatus;
 }
 
+export interface BookingDashboardIndicators {
+  today: number;
+  upcoming: number;
+  pendingPayment: number;
+  confirmed: number;
+  rescheduled: number;
+  completed: number;
+  cancelled: number;
+  noShow: number;
+  expired: number;
+  pendingResolution: number;
+  occupancyMinutesNext30Days: number;
+}
+
 export interface TenantDashboard {
   tenant: TenantSummary;
   modules: PlatformModule[];
+  bookings?: {
+    indicators: BookingDashboardIndicators;
+    byService: Array<{ serviceId: string; serviceName: string; count: number }>;
+    revenue: {
+      sandboxPaidCents: number;
+      productionPaidCents: number;
+      realOperationsPaidCents: number;
+      note: string;
+    };
+  };
   generatedAt: string;
 }
 

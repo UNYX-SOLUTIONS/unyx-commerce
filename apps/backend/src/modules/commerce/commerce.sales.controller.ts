@@ -17,7 +17,7 @@ async function publicScope(siteKey: string) {
 async function adminScope(req: Request) {
   return resolveSiteScope(getActor(req), { siteId: req.query.siteId, tenantId: req.query.tenantId });
 }
-function customerFromRequest(req: Request): CustomerActor | null {
+async function customerFromRequest(req: Request): Promise<CustomerActor | null> {
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer ")) return null;
   try {
@@ -25,7 +25,11 @@ function customerFromRequest(req: Request): CustomerActor | null {
     // Un token administrativo no es válido para consumidores.
     const payload = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { aud?: string };
     if (payload.aud !== "customer") return null;
-    return verifyCustomerToken(token);
+    const actor = verifyCustomerToken(token);
+    const customer = await prisma.customer.findFirst({ where: { id: actor.id, tenantId: actor.tenantId, siteId: actor.siteId }, select: { id: true, accountStatus: true, sessionVersion: true } });
+    if (!customer || customer.accountStatus !== "ACTIVE") return null;
+    if ((actor.sessionVersion ?? 0) !== customer.sessionVersion) return null;
+    return { ...actor, sessionVersion: customer.sessionVersion };
   } catch { return null; }
 }
 function assertCustomerScope(customer: CustomerActor | null, scope: { tenantId: string; siteId: string }) {
@@ -39,7 +43,7 @@ function cartTokenFrom(req: Request): string | undefined {
 }
 async function resolveCart(req: Request, create: boolean) {
   const scope = await publicScope(getParam(req, "siteKey"));
-  const customer = customerFromRequest(req);
+  const customer = await customerFromRequest(req);
   assertCustomerScope(customer, scope);
   const token = cartTokenFrom(req);
   const resolved = await cartService.resolveCartByToken(scope, token, create, customer?.id ?? null);
@@ -49,7 +53,7 @@ async function resolveCart(req: Request, create: boolean) {
 
 export async function createCart(req: Request, res: Response) {
   const scope = await publicScope(getParam(req, "siteKey"));
-  const customer = customerFromRequest(req);
+  const customer = await customerFromRequest(req);
   assertCustomerScope(customer, scope);
   if (customer) { const r = await cartService.resolveCartByToken(scope, cartTokenFrom(req), true, customer.id); res.status(201).json(await cartService.serializeCart(scope, r!.cartId)); return; }
   res.status(201).json(await cartService.createGuestCart(scope));
@@ -82,7 +86,7 @@ export async function validateCart(req: Request, res: Response) {
 }
 export async function mergeCart(req: Request, res: Response) {
   const scope = await publicScope(getParam(req, "siteKey"));
-  const customer = customerFromRequest(req);
+  const customer = await customerFromRequest(req);
   if (!customer) throw new AppError(401, "CUSTOMER_AUTH_REQUIRED", "Inicia sesión como cliente para combinar tu carrito");
   assertCustomerScope(customer, scope);
   const token = cartTokenFrom(req);
@@ -91,7 +95,7 @@ export async function mergeCart(req: Request, res: Response) {
 }
 export async function checkout(req: Request, res: Response) {
   const scope = await publicScope(getParam(req, "siteKey"));
-  const customer = customerFromRequest(req);
+  const customer = await customerFromRequest(req);
   assertCustomerScope(customer, scope);
   const input = checkoutSchema.parse(req.body);
   if (input.billing === undefined) input.billing = {};
@@ -107,7 +111,7 @@ export async function getPublicOrder(req: Request, res: Response) {
 }
 export async function listMyOrders(req: Request, res: Response) {
   const scope = await publicScope(getParam(req, "siteKey"));
-  const customer = customerFromRequest(req);
+  const customer = await customerFromRequest(req);
   if (!customer) throw new AppError(401, "CUSTOMER_AUTH_REQUIRED", "Inicia sesión como cliente");
   assertCustomerScope(customer, scope);
   res.setHeader("Cache-Control", "private, no-store");

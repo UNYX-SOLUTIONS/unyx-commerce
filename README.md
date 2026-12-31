@@ -11,7 +11,28 @@ Workspace.
 
 ## Documentación
 
-- [Documento maestro funcional](docs/UNYX_Commerce_Documento_Maestro_v0.1.md)
+- [Documento maestro funcional v0.14](docs/UNYX_Commerce_Documento_Maestro_v0.14.md)
+- [Integración UNYX Storage](docs/INTEGRACION_UNYX_STORAGE.md)
+- [Almacenamiento multitenant](docs/STORAGE_MULTITENANT.md)
+- [Migración de archivos](docs/MIGRACION_ARCHIVOS.md)
+- [Validación Docker Fase 9A.1](docs/VALIDACION_DOCKER_FASE9A_1.md)
+- [Infraestructura UNYX Commerce](docs/INFRAESTRUCTURA_UNYX_COMMERCE.md)
+- [Despliegue staging](docs/DESPLIEGUE_STAGING.md)
+- [Configuración Traefik](docs/CONFIGURACION_TRAEFIK.md)
+- [Almacenamiento y storage providers](docs/ALMACENAMIENTO_Y_STORAGE_PROVIDERS.md)
+- [Monitoreo y observabilidad](docs/MONITOREO_Y_OBSERVABILIDAD.md)
+- [Validación Docker Fase 9A](docs/VALIDACION_DOCKER_FASE9A.md)
+- [Auditoría integral Fase 8.1](docs/AUDITORIA_INTEGRAL_UNYX_COMMERCE.md)
+- [Guía del asistente de configuración](docs/GUIA_CONFIGURACION_CLIENTES.md)
+- [Seguridad y aislamiento](docs/SEGURIDAD_Y_AISLAMIENTO.md)
+- [Despliegue Docker/VPS](docs/DESPLIEGUE_DOCKER_VPS.md)
+- [Respaldos y recuperación](docs/BACKUP_Y_RECUPERACION.md)
+- [Validación integral Fase 8.1](docs/VALIDACION_INTEGRAL_FASE8_1.md)
+- [Reservas: arquitectura y API](docs/BOOKINGS_ARQUITECTURA_Y_API.md)
+- [Reservas: servicios y recursos](docs/BOOKINGS_SERVICIOS_Y_RECURSOS.md)
+- [Reservas: disponibilidad y concurrencia](docs/BOOKINGS_DISPONIBILIDAD_Y_CONCURRENCIA.md)
+- [Reservas: pagos y notificaciones](docs/BOOKINGS_PAGOS_Y_NOTIFICACIONES.md)
+- [Validación de reservas Pao](docs/VALIDACION_RESERVAS_PAO.md)
 - [Auditoría de UNYX Workspace](docs/AUDITORIA_UNYX_WORKSPACE.md)
 - [Arquitectura de UNYX Commerce](docs/ARQUITECTURA_UNYX_COMMERCE.md)
 - [CMS: arquitectura, API y propuesta visual](docs/CMS_ARQUITECTURA_Y_API.md)
@@ -187,3 +208,40 @@ de empresa/sitio del Topbar permite al superadministrador cambiar de cliente.
 - Pasarelas de pago reales, checkout y reservas: fuera de alcance. Solo el Hero
   de `/demo` está conectado en entorno local/pruebas; la web pública de
   producción de Pao Barzallo no fue modificada ni conectada.
+
+## Fase 8 — Servicios, Disponibilidad, Calendario y Reservas (implementado)
+
+- **Backend:** modelos Prisma `BookingService`, `BookingResource`, `BookingResourceAssignment`, `AvailabilitySchedule`, `AvailabilityRule`, `AvailabilityException`, `Booking`, `BookingHold`, `BookingStatusHistory`, `BookingEvent`, `BookingQuestion`, `BookingAnswer` y `BookingReminder`; migración `20261230195026_phase8_bookings` con `btree_gist` y restricciones `EXCLUDE USING gist` por recurso/rango de ocupación efectiva.
+- **Motor de disponibilidad:** zonas horarias IANA/UTC, reglas múltiples por día, pausas, excepciones/vacaciones/bloqueos/horarios especiales, buffers, anticipación mínima, horizonte, recursos compartidos y rejilla configurable.
+- **Administración:** Servicios (`/reservas/servicios`), Disponibilidad (`/reservas/disponibilidad`: horarios, profesionales/recursos, excepciones) y Calendario (`/reservas/calendario`: mensual, semanal, diaria y agenda con filtros, detalle, reprogramación, cancelación, completar/no asistió, enlace de reunión, resolución de incidencias y creación administrativa).
+- **Checkout y pagos:** checkout de reserva independiente que reutiliza pedidos, impuestos, motor de pagos, `PAYMENT_CONFIRMED`, outbox y worker; bloqueo temporal configurable (`BOOKING_HOLD_TTL_MINUTES`, 15 min de desarrollo); confirmación solo tras verificación de pago; pagos tardíos/conflictos pasan a `PENDING_RESOLUTION` con conciliación; cancelación pagada marca reembolso pendiente sin ejecutarlo.
+- **Notificaciones:** plantillas `BOOKING_RECEIVED`, `BOOKING_CONFIRMED`, `BOOKING_RESCHEDULED`, `BOOKING_CANCELLED`, `BOOKING_REMINDER`, `BOOKING_MEETING_LINK`, `BOOKING_FOLLOW_UP`; recordatorios 24 h/1 h de prueba configurables, cancelados/reprogramados al cambiar la cita.
+- **Pao Barzallo:** botones “Agenda ya” conectados al flujo real; checkout de reserva y confirmación; portal **Mis asesorías** con reservas reales, reprogramación/cancelación/ICS/enlace de reunión; **Mi perfil** conectado a API real con cambio de contraseña; contenido demo eliminado de las vistas de cuenta.
+- **Datos de desarrollo:** horario y políticas de prueba marcados explícitamente; servicio ficticio “Asesoría de prueba (desarrollo)” oculto de la landing. Los servicios reales de Pao sin configuración comercial/tributaria completa permanecen incompletos y no generan reservas.
+- **Validación:** ver `docs/VALIDACION_RESERVAS_PAO.md` y `docs/evidence/phase8-validation.json`. La Fase 7C (pasarela real) sigue pendiente de proveedor/documentación/credenciales oficiales.
+
+## Fase 8.1 — Consolidación, seguridad y preparación para producción
+
+- **Concurrencia unificada:** `BookingOccupancy` + `EXCLUDE USING gist` + triggers sincronizan `Booking` y `BookingHold`; impide solapamientos cruzados y carreras de reprogramación/expiración. Migraciones nuevas: `20261230203714_phase8_1_unified_occupancy`, `20261230210000_phase8_1_occupancy_cascade`.
+- **CMS:** preview por página con componentes reales de Pao (landing, páginas internas y legales), cambios reflejados antes de guardar, ETag/caché en páginas internas/legales, identificación clara landing vs interna, historial/restauración verificados.
+- **Asistente de configuración:** `/configuracion-inicial` y `GET /api/v1/admin/setup/checklist` con 17 controles calculados desde la base y adaptados al modelo de negocio.
+- **Diagnóstico de worker:** `GET /api/v1/admin/system/worker-diagnostics`, `POST /api/v1/admin/system/worker/retry` y pestaña Diagnóstico del worker con datos redactados.
+- **Seguridad:** audiencia JWT admin obligatoria, sesiones de comprador con `sessionVersion`/estado activo, scope de notificaciones corregido, Pruebas E2E cruzadas entre tenants (Flujo F).
+- **Pao:** flujo digital completo con pago Sandbox, entrega y descarga segura; pedidos/detalle reales; eliminadas páginas demo duplicadas; corregida carrera de “Comprar ahora”.
+- **Docker/VPS:** compose base productivo sin PostgreSQL público ni Mailpit + override dev; entornos `.env.development/staging/production.example`; Traefik/healthchecks/límites/logs/no-root/cabeceras; documentado en `docs/DESPLIEGUE_DOCKER_VPS.md`.
+- **Respaldos:** scripts de respaldo completo, verificación, restauración aislada y migración controlada; prueba local de restauración en base temporal independiente (63 tablas) sin alterar la principal.
+- **Validación:** E2E reales A–F y capturas en `docs/evidence/phase8_1/`, resumen en `docs/VALIDACION_INTEGRAL_FASE8_1.md`. Docker real no está instalado en este host: validaciones Docker/VPS pendientes. Fase 7C sigue pendiente; no declarar producción lista.
+
+## Fase 9A — Infraestructura, contenerización y staging (preparado)
+
+- **Docker/VPS:** compose base con PostgreSQL privado sin puertos, sin Mailpit, salud/límites/logs/redes, labels Traefik `ADMIN_DOMAIN`/`API_DOMAIN`; override dev con Mailpit/Sandbox/loopback; entornos development/staging/production separados; validación Docker real **bloqueada en este host (sin Docker)** y documentada con comandos para host compatible.
+- **Almacenamiento:** abstracción `StorageProvider` con local persistente, S3-compatible SigV4 nativo y UNYX Storage stub futuro; públicos vía storage y privados sin URL pública conservando grants/tokens/límites/auditoría; archivos existentes compatibles.
+- **Observabilidad:** request-id, logs Pino redactados (sin Authorization/cookies), `/api/health/ready` DB+storage, heartbeat worker, panel superadmin `/sistema/diagnostico` con alertas de colas/incidencias/entrega/reservas y retry seguro; endpoints de sistema solo SUPER_ADMIN.
+- **Datafast:** base técnica preparada (webhook HTTPS, rawBody preservado, firma/hash/idempotencia/conciliación/Sandbox separado), sin integración no confirmada.
+- **Validación local:** 107 pruebas backend aprobadas (incluye storage/health/observabilidad), E2E A/B/C repetidos, restauración aislada 64 tablas; captura `docs/evidence/phase9a/`. Docker/VPS/staging/DNS pendientes; no producción.
+
+## Fase 9A.1 — UNYX Storage, multitenant y validación bloqueada
+
+- **Docker:** diagnóstico ejecutado: sin ejecutable Docker, sin Docker Desktop/CLI/daemon/contexto, WSL2 no instalado, sin Podman/Rancher. Validación Docker **bloqueada**, no aprobada; se requiere host autorizado con Docker. No se reinstaló ni modificó el sistema; no se tocó VPS/DNS/producción. Ver `docs/VALIDACION_DOCKER_FASE9A_1.md`.
+- **UNYX Storage:** contrato real S08 revisado e implementado en `UnyxStorageProvider` (multipart X-API-Key, idempotencia, checksums, descarga, delete, stats, proyecto validado). Configuración cifrada por tenant/sitio, `StorageObject`, panel Configuración → Almacenamiento con permisos, migración dry-run/run/rollback sin borrar originales. Pruebas con mock contractual y archivos ficticios; prueba contra servicio/R2 reales pendiente de URL/API Key de proyecto de pruebas.
+- **Estado:** lint/type-check/tests/build/prisma validate ejecutados localmente; validación Docker y UNYX Storage real **no** declaradas aprobadas. No producción.

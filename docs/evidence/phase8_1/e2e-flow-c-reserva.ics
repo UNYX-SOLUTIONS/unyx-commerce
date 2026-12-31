@@ -1,0 +1,24 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//UNYX SOLUTIONS//UNYX Commerce Bookings//ES
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-TIMEZONE:America/Guayaquil
+BEGIN:VEVENT
+UID:booking-cmyaociw6001ws4c8xgsxch8n@unyx-commerce
+DTSTAMP:20261230T215621Z
+DTSTART:20270107T150000Z
+DTEND:20270107T153000Z
+SEQUENCE:0
+STATUS:CONFIRMED
+SUMMARY:Asesoría de prueba (desarrollo) · RES-2026-000014
+DESCRIPTION:Reserva RES-2026-000014\nServicio: Asesoría de prueba (desarrol
+ lo)\nFecha y hora local (America/Guayaquil): jueves\, 7 de enero de 2027\, 
+ 10:00 - 10:30\nModalidad: Virtual\nGracias por tu reserva. Si necesitas cam
+ bios\, ingresa a tu cuenta o contacta al negocio.\nEste archivo es una expo
+ rtación de solo lectura\; no sincroniza automáticamente con calendarios ext
+ ernos.
+LOCATION:Virtual
+ORGANIZER;CN=Sitio principal:mailto:sandbox@pao-barzallo.invalid
+END:VEVENT
+END:VCALENDAR

@@ -68,6 +68,14 @@ model Tenant {
   orders Order[]
   paymentProviderConfigs PaymentProviderConfig[]
   payments Payment[]
+  bookingServices BookingService[]
+  bookingResources BookingResource[]
+  availabilitySchedules AvailabilitySchedule[]
+  availabilityExceptions AvailabilityException[]
+  bookings Booking[]
+  bookingHolds BookingHold[]
+  storageConfigurations StorageConfiguration[]
+  storageObjects StorageObject[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -100,6 +108,14 @@ model Site {
   orders Order[]
   paymentProviderConfigs PaymentProviderConfig[]
   payments Payment[]
+  bookingServices BookingService[]
+  bookingResources BookingResource[]
+  availabilitySchedules AvailabilitySchedule[]
+  availabilityExceptions AvailabilityException[]
+  bookings Booking[]
+  bookingHolds BookingHold[]
+  storageConfiguration StorageConfiguration?
+  storageObjects StorageObject[]
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
@@ -403,6 +419,7 @@ model Product {
   digitalAssets   DigitalAsset[]
   relatedFrom     ProductRelation[] @relation("ProductRelationFrom")
   relatedTo       ProductRelation[] @relation("ProductRelationTo")
+  bookingService  BookingService?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -540,6 +557,8 @@ model Customer {
   sessionVersion  Int      @default(0)
   carts           Cart[]
   orders          Order[]
+  bookings        Booking[]
+  bookingHolds    BookingHold[]
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -698,6 +717,7 @@ model Order {
   history           OrderStatusHistory[]
   events            OrderEvent[]
   payments          Payment[]
+  booking           Booking?
   cancelledAt       DateTime?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -1215,4 +1235,507 @@ model NotificationEvent {
   createdAt DateTime @default(now())
 
   @@index([tenantId, siteId, type])
+}
+
+// =========================================================
+// FASE 8 - RESERVAS, SERVICIOS Y DISPONIBILIDAD
+// =========================================================
+
+enum BookingModality {
+  VIRTUAL
+  IN_PERSON
+  HYBRID
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  RESCHEDULED
+  COMPLETED
+  CANCELLED
+  EXPIRED
+  NO_SHOW
+  PENDING_RESOLUTION
+}
+
+enum BookingHoldStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+  EXPIRED
+  CANCELLED
+}
+
+enum BookingOrigin {
+  PUBLIC
+  ADMIN
+}
+
+enum BookingResourceType {
+  PERSON
+  ROOM
+  SPACE
+  EQUIPMENT
+  OTHER
+}
+
+enum AvailabilityExceptionType {
+  UNAVAILABLE
+  VACATION
+  BLOCKED
+  CUSTOM_HOURS
+}
+
+enum BookingQuestionType {
+  SHORT_TEXT
+  LONG_TEXT
+  SINGLE_SELECT
+  MULTI_SELECT
+  CHECKBOX
+}
+
+enum BookingReminderType {
+  REMINDER
+  FOLLOW_UP
+}
+
+enum BookingReminderStatus {
+  PENDING
+  QUEUED
+  SENT
+  CANCELLED
+  FAILED
+}
+
+model BookingService {
+  id                        String   @id @default(cuid())
+  tenantId                  String
+  tenant                    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId                    String
+  site                      Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  productId                 String   @unique
+  product                   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  durationMinutes           Int
+  bufferBeforeMinutes       Int      @default(0)
+  bufferAfterMinutes        Int      @default(0)
+  modality                  BookingModality @default(VIRTUAL)
+  capacity                  Int      @default(1)
+  availabilityScheduleId    String?
+  availabilitySchedule      AvailabilitySchedule? @relation("ServiceSchedule", fields: [availabilityScheduleId], references: [id], onDelete: SetNull)
+  minNoticeMinutes          Int      @default(0)
+  maxHorizonDays            Int      @default(90)
+  slotIntervalMinutes       Int      @default(30)
+  cancellationPolicy        Json?
+  reschedulePolicy          Json?
+  confirmationRequirements  Json?
+  reminderOffsetsMinutes    Json?
+  followUpDelayMinutes      Int?
+  meetingProvider           String   @default("MANUAL")
+  active                    Boolean  @default(true)
+  isTestData                Boolean  @default(false)
+  internalNotes             String?
+  questions                 BookingQuestion[]
+  resourceAssignments       BookingResourceAssignment[]
+  bookings                  Booking[]
+  holds                     BookingHold[]
+  exceptions                AvailabilityException[]
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  @@index([tenantId, siteId, active])
+  @@index([tenantId, siteId])
+}
+
+model BookingResource {
+  id                     String   @id @default(cuid())
+  tenantId               String
+  tenant                 Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId                 String
+  site                   Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  name                   String
+  type                   BookingResourceType @default(PERSON)
+  description            String?
+  email                  String?
+  timezone               String   @default("America/Guayaquil")
+  capacity               Int      @default(1)
+  active                 Boolean  @default(true)
+  isTestData             Boolean  @default(false)
+  availabilityScheduleId String?
+  availabilitySchedule   AvailabilitySchedule? @relation("ResourceSchedule", fields: [availabilityScheduleId], references: [id], onDelete: SetNull)
+  assignments            BookingResourceAssignment[]
+  bookings               Booking[]
+  holds                  BookingHold[]
+  occupancies            BookingOccupancy[]
+  exceptions             AvailabilityException[]
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@index([tenantId, siteId, active])
+  @@index([tenantId, siteId])
+}
+
+model BookingResourceAssignment {
+  id         String   @id @default(cuid())
+  tenantId   String
+  siteId     String
+  serviceId  String
+  service    BookingService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  resourceId String
+  resource   BookingResource @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  priority   Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@unique([serviceId, resourceId])
+  @@index([tenantId, siteId])
+  @@index([resourceId])
+}
+
+model AvailabilitySchedule {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId      String
+  site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  timezone    String   @default("America/Guayaquil")
+  active      Boolean  @default(true)
+  isTestData  Boolean  @default(false)
+  rules       AvailabilityRule[]
+  exceptions  AvailabilityException[]
+  services    BookingService[] @relation("ServiceSchedule")
+  resources   BookingResource[] @relation("ResourceSchedule")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId, siteId, active])
+  @@index([tenantId, siteId])
+}
+
+model AvailabilityRule {
+  id          String   @id @default(cuid())
+  scheduleId  String
+  schedule    AvailabilitySchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  dayOfWeek   Int
+  startMinute Int
+  endMinute   Int
+  label       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([scheduleId, dayOfWeek])
+}
+
+model AvailabilityException {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId      String
+  site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  scheduleId  String
+  schedule    AvailabilitySchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  resourceId  String?
+  resource    BookingResource? @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  serviceId   String?
+  service     BookingService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  type        AvailabilityExceptionType
+  startDate   DateTime @db.Date
+  endDate     DateTime @db.Date
+  startMinute Int?
+  endMinute   Int?
+  reason      String?
+  isTestData  Boolean  @default(false)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([scheduleId, startDate, endDate])
+  @@index([tenantId, siteId])
+}
+
+model BookingQuestion {
+  id          String   @id @default(cuid())
+  tenantId    String
+  siteId      String
+  serviceId   String
+  service     BookingService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  key         String?
+  label       String
+  helpText    String?
+  type        BookingQuestionType
+  required    Boolean  @default(false)
+  options     Json?
+  maxLength   Int?
+  position    Int      @default(0)
+  active      Boolean  @default(true)
+  answers     BookingAnswer[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([serviceId, position])
+  @@index([tenantId, siteId])
+}
+
+model BookingHold {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId             String
+  site               Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  serviceId          String
+  service            BookingService @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  resourceId         String
+  resource           BookingResource @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  customerId         String?
+  customer           Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  sessionKeyHash     String?
+  tokenHash          String   @unique
+  origin             BookingOrigin @default(PUBLIC)
+  status             BookingHoldStatus @default(ACTIVE)
+  startsAt           DateTime
+  endsAt             DateTime
+  occupancyStartAt   DateTime
+  occupancyEndAt     DateTime
+  durationMinutes    Int
+  modality           BookingModality @default(VIRTUAL)
+  timezone           String
+  priceCents         Int
+  currency           String
+  expiresAt          DateTime
+  orderId            String?
+  booking            Booking?
+  occupancy          BookingOccupancy?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([tenantId, siteId, status, expiresAt])
+  @@index([resourceId, occupancyStartAt, occupancyEndAt])
+  @@index([serviceId])
+}
+
+model Booking {
+  id                  String   @id @default(cuid())
+  tenantId            String
+  tenant              Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId              String
+  site                Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  bookingNumber       String
+  serviceId           String
+  service             BookingService @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  productId           String
+  resourceId          String
+  resource            BookingResource @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  customerId          String?
+  customer            Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  orderId             String?  @unique
+  order               Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  holdId              String?  @unique
+  hold                BookingHold? @relation(fields: [holdId], references: [id], onDelete: SetNull)
+  origin              BookingOrigin @default(PUBLIC)
+  status              BookingStatus @default(PENDING_PAYMENT)
+  startsAt            DateTime
+  endsAt              DateTime
+  occupancyStartAt    DateTime
+  occupancyEndAt      DateTime
+  timezone            String
+  durationMinutes     Int
+  modality            BookingModality @default(VIRTUAL)
+  buyer               Json
+  buyerEmail          String
+  buyerName           String
+  productNameSnapshot String
+  productSkuSnapshot  String?
+  priceCents          Int
+  currency            String
+  taxCents            Int      @default(0)
+  totalCents          Int
+  serviceSnapshot     Json?
+  policySnapshot      Json?
+  accessTokenHash     String?
+  holdExpiresAt       DateTime?
+  confirmedAt         DateTime?
+  completedAt         DateTime?
+  cancelledAt         DateTime?
+  cancelledById       String?
+  cancellationReason  String?
+  noShowAt            DateTime?
+  rescheduleCount     Int      @default(0)
+  originalStartsAt    DateTime?
+  previousStartsAt    DateTime?
+  refundRequired      Boolean  @default(false)
+  refundNote          String?
+  incidentReason      String?
+  resolvedAt          DateTime?
+  adminNotes          String?
+  meetingProvider     String?
+  meetingUrl          String?
+  meetingLinkAddedAt  DateTime?
+  idempotencyKey      String?
+  answers             BookingAnswer[]
+  statusHistory       BookingStatusHistory[]
+  events              BookingEvent[]
+  reminders           BookingReminder[]
+  occupancy           BookingOccupancy?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([siteId, bookingNumber])
+  @@unique([siteId, idempotencyKey])
+  @@index([tenantId, siteId, status])
+  @@index([tenantId, siteId, startsAt])
+  @@index([resourceId, occupancyStartAt, occupancyEndAt])
+  @@index([customerId])
+  @@index([orderId])
+}
+
+model BookingStatusHistory {
+  id           String   @id @default(cuid())
+  bookingId    String
+  booking      Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  tenantId     String
+  siteId       String
+  fromStatus   BookingStatus?
+  toStatus     BookingStatus
+  note         String?
+  changedById  String?
+  changedByType String  @default("SYSTEM")
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([bookingId, createdAt])
+  @@index([tenantId, siteId])
+}
+
+model BookingEvent {
+  id        String   @id @default(cuid())
+  bookingId String
+  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  tenantId  String
+  siteId    String
+  type      String
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  @@index([bookingId, createdAt])
+  @@index([tenantId, siteId, type])
+}
+
+model BookingAnswer {
+  id             String   @id @default(cuid())
+  bookingId      String
+  booking        Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  questionId     String
+  question       BookingQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  tenantId       String
+  siteId         String
+  labelSnapshot  String
+  typeSnapshot   BookingQuestionType
+  value          Json
+  createdAt      DateTime @default(now())
+
+  @@unique([bookingId, questionId])
+  @@index([tenantId, siteId])
+}
+
+/// Ocupación efectiva unificada por recurso. Una sola fila representa un
+/// bloqueo temporal activo o una reserva activa, y su restricción de exclusión
+/// impide solapamientos ENTRE Booking y BookingHold (no solo dentro de cada tabla).
+model BookingOccupancy {
+  id               String   @id @default(cuid())
+  tenantId         String
+  siteId           String
+  resourceId       String
+  resource         BookingResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  bookingId        String?  @unique
+  booking          Booking? @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  holdId           String?  @unique
+  hold             BookingHold? @relation(fields: [holdId], references: [id], onDelete: Cascade)
+  occupancyStartAt DateTime
+  occupancyEndAt   DateTime
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([tenantId, siteId])
+  @@index([resourceId, occupancyStartAt, occupancyEndAt])
+}
+
+/// Configuración de almacenamiento por tenant/sitio. Las credenciales se
+/// almacenan cifradas y nunca se devuelven al navegador.
+model StorageConfiguration {
+  id                    String   @id @default(cuid())
+  tenantId              String
+  tenant                Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId                String   @unique
+  site                  Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  provider              String   @default("local")
+  privateProvider       String?
+  projectId             String?
+  projectName           String?
+  credentialsCiphertext String?
+  lastCheckedAt         DateTime?
+  lastCheckStatus       String?
+  lastCheckMessage      String?
+  updatedById           String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([tenantId, siteId])
+}
+
+/// Referencia lógica de un archivo público o privado al proveedor activo.
+/// Para UNYX Storage conserva el id estable y checksum para integridad/rollback.
+model StorageObject {
+  id               String   @id @default(cuid())
+  tenantId         String
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  siteId           String
+  site             Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  provider         String
+  visibility       String
+  key              String
+  remoteId         String?
+  originalName     String?
+  mimeType         String
+  sizeBytes        Int
+  checksum         String
+  sourceProvider   String?
+  migrationBatchId String?
+  status           String   @default("ACTIVE")
+  metadata         Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([tenantId, siteId, visibility, key])
+  @@index([tenantId, siteId, provider, visibility])
+  @@index([migrationBatchId])
+}
+
+/// Latido del worker para observabilidad administrativa (sin datos de clientes).
+model WorkerHeartbeat {
+  id         String   @id
+  instance   String?
+  startedAt  DateTime @default(now())
+  lastSeenAt DateTime
+  metadata   Json?
+  updatedAt  DateTime @updatedAt
+}
+
+model BookingReminder {
+  id                String   @id @default(cuid())
+  bookingId         String
+  booking           Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  tenantId          String
+  siteId            String
+  type              BookingReminderType @default(REMINDER)
+  offsetMinutes     Int
+  dueAt             DateTime
+  status            BookingReminderStatus @default(PENDING)
+  dedupeKey         String?  @unique
+  notificationJobId String?
+  sentAt            DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([tenantId, siteId, status, dueAt])
+  @@index([bookingId, status])
 }

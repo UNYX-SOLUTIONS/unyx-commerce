@@ -1,12 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
-import path from "node:path";
 import type { MediaAsset, MediaKind, Prisma } from "@prisma/client";
 import { imageSize } from "image-size";
 import type { HeroBlockInput, MediaQueryInput } from "@unyx-commerce/shared-schemas";
 import { prisma } from "../../config/prisma.js";
 import { env } from "../../config/env.js";
-import { getUploadRoot } from "../../config/uploads.js";
+import { deleteObject, putObject } from "../../storage/storage.service.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { BLOCK_REGISTRY } from "./blocks.js";
 import type { SiteScope } from "./scope.js";
@@ -131,26 +129,21 @@ function validateFile(file: Express.Multer.File | undefined): ValidatedUpload {
   };
 }
 
-function safeFilePath(tenantId: string, siteId: string, fileName: string): string {
-  const root = getUploadRoot();
-  const resolved = path.resolve(root, tenantId, siteId, fileName);
-  const relative = path.relative(root, resolved);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new AppError(400, "INVALID_PATH", "Ruta de archivo inválida");
-  }
-  return resolved;
-}
-
 async function writeStoredFile(
   scope: SiteScope,
   buffer: Buffer,
-  ext: string
-): Promise<{ fileName: string; fullPath: string }> {
+  ext: string,
+  options?: { contentType?: string; originalName?: string }
+): Promise<{ fileName: string }> {
   const fileName = `${randomUUID()}${ext}`;
-  const fullPath = safeFilePath(scope.tenantId, scope.siteId, fileName);
-  await mkdir(path.dirname(fullPath), { recursive: true });
-  await writeFile(fullPath, buffer, { flag: "wx" });
-  return { fileName, fullPath };
+  await putObject(scope, "public", `${scope.tenantId}/${scope.siteId}/${fileName}`, buffer, {
+    contentType: options?.contentType,
+    originalName: options?.originalName,
+    category: options?.contentType?.startsWith("image/") ? "catalog" : "general_document",
+    externalEntityType: "media_asset",
+    metadata: { kind: "cms_media" },
+  });
+  return { fileName };
 }
 
 async function removeStoredFile(
@@ -158,13 +151,7 @@ async function removeStoredFile(
   siteId: string,
   fileName: string
 ): Promise<void> {
-  try {
-    await unlink(safeFilePath(tenantId, siteId, fileName));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw error;
-    }
-  }
+  await deleteObject({ tenantId, siteId }, "public", `${tenantId}/${siteId}/${fileName}`);
 }
 
 export function mediaUrl(asset: Pick<MediaAsset, "tenantId" | "siteId" | "fileName">): string {
@@ -363,7 +350,7 @@ export async function createMedia(
   altText: string
 ) {
   const validated = validateFile(file);
-  const stored = await writeStoredFile(scope, file!.buffer, validated.ext);
+  const stored = await writeStoredFile(scope, file!.buffer, validated.ext, { contentType: file!.mimetype, originalName: file!.originalname });
 
   try {
     const asset = await prisma.mediaAsset.create({
@@ -413,7 +400,7 @@ export async function replaceMedia(
     );
   }
 
-  const stored = await writeStoredFile(scope, file!.buffer, validated.ext);
+  const stored = await writeStoredFile(scope, file!.buffer, validated.ext, { contentType: file!.mimetype, originalName: file!.originalname });
 
   try {
     const asset = await prisma.mediaAsset.update({

@@ -1,0 +1,14 @@
+{
+  "tenantId": "cmyam960u0000s450wdm1ayoi",
+  "tenantSlug": "e2e-security-tenant-b",
+  "siteId": "cmyam960y0002s450p792brm7",
+  "siteSlug": "e2e-security-site-b",
+  "pageId": "cmyam96120004s4508ce22d8l",
+  "productId": "cmyam961u0008s450ojj5urxf",
+  "digitalProductId": "cmyam963v000ls450lf4vsnjb",
+  "assetId": "cmyam9644000ns450thoe9isp",
+  "bookingId": "cmyam9635000js450ecza3x38",
+  "orderId": "cmyam9648000ps450szk58zhp",
+  "grantId": "cmyam9650000rs450x4yvvqa7",
+  "buyerEmail": "secret.b@demo.invalid"
+}

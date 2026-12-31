@@ -501,6 +501,212 @@ async function main() {
   }
   for (const slug of Object.keys(productIds)) await publishProduct(scope, productIds[slug]!);
 
+  // =========================================================
+  // FASE 8: configuración inicial de Reservas para Pao Barzallo
+  // Horarios y políticas marcados explícitamente como datos de desarrollo.
+  // No se sobrescriben configuraciones existentes.
+  // =========================================================
+  // En producción no se crean horarios/políticas ficticias ni productos devTest.
+  if (process.env.APP_ENV !== "production") {
+  const testScheduleName = "Horario de prueba (desarrollo)";
+  let bookingSchedule = await prisma.availabilitySchedule.findFirst({ where: { tenantId: paoTenant.id, siteId: paoSite.id, name: testScheduleName } });
+  if (!bookingSchedule) {
+    bookingSchedule = await prisma.availabilitySchedule.create({
+      data: {
+        tenantId: paoTenant.id,
+        siteId: paoSite.id,
+        name: testScheduleName,
+        description: "Horario ficticio de desarrollo (L-V 09:00-12:00 y 14:00-17:00). No representa disponibilidad real de Paola Barzallo.",
+        timezone: "America/Guayaquil",
+        active: true,
+        isTestData: true,
+        rules: {
+          create: [1, 2, 3, 4, 5].flatMap((dayOfWeek) => [
+            { dayOfWeek, startMinute: 9 * 60, endMinute: 12 * 60, label: "Mañana (prueba)" },
+            { dayOfWeek, startMinute: 14 * 60, endMinute: 17 * 60, label: "Tarde (prueba)" },
+          ]),
+        },
+      },
+    });
+  }
+  let paoResource = await prisma.bookingResource.findFirst({ where: { tenantId: paoTenant.id, siteId: paoSite.id, name: "Paola Barzallo", type: "PERSON" } });
+  if (!paoResource) {
+    paoResource = await prisma.bookingResource.create({
+      data: {
+        tenantId: paoTenant.id,
+        siteId: paoSite.id,
+        name: "Paola Barzallo",
+        type: "PERSON",
+        description: "Recurso inicial compartido para los servicios de Pao Barzallo. Disponibilidad de prueba en desarrollo.",
+        timezone: "America/Guayaquil",
+        capacity: 1,
+        active: true,
+        isTestData: false,
+        availabilityScheduleId: bookingSchedule.id,
+      },
+    });
+  }
+  let testResource = await prisma.bookingResource.findFirst({ where: { tenantId: paoTenant.id, siteId: paoSite.id, name: "Profesional de prueba (desarrollo)", type: "PERSON" } });
+  if (!testResource) {
+    testResource = await prisma.bookingResource.create({
+      data: {
+        tenantId: paoTenant.id,
+        siteId: paoSite.id,
+        name: "Profesional de prueba (desarrollo)",
+        type: "PERSON",
+        description: "Profesional ficticio para validación funcional de reservas.",
+        timezone: "America/Guayaquil",
+        capacity: 1,
+        active: true,
+        isTestData: true,
+        availabilityScheduleId: bookingSchedule.id,
+      },
+    });
+  }
+  const testPolicy = {
+    allowCustomerCancellation: true,
+    allowCustomerReschedule: true,
+    minNoticeMinutes: 0,
+    maxReschedules: 2,
+    requiresRefundReview: true,
+    isTestPolicy: true,
+    text: "Política ficticia de desarrollo/pruebas. No es una política comercial real de Pao Barzallo.",
+  };
+  const ensureBookingService = async (args: {
+    productId: string;
+    durationMinutes: number;
+    resourceId: string;
+    isTestData: boolean;
+    cancellationPolicy: unknown;
+    reschedulePolicy: unknown;
+    questions: Array<{ label: string; type: string; required: boolean; helpText?: string; options?: string[]; maxLength?: number }>;
+  }) => {
+    const existing = await prisma.bookingService.findUnique({ where: { productId: args.productId } });
+    if (existing) {
+      await prisma.bookingResourceAssignment.upsert({
+        where: { serviceId_resourceId: { serviceId: existing.id, resourceId: args.resourceId } },
+        update: {},
+        create: { tenantId: paoTenant.id, siteId: paoSite.id, serviceId: existing.id, resourceId: args.resourceId, priority: 0 },
+      });
+      return existing;
+    }
+    const created = await prisma.bookingService.create({
+      data: {
+        tenantId: paoTenant.id,
+        siteId: paoSite.id,
+        productId: args.productId,
+        durationMinutes: args.durationMinutes,
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
+        modality: "VIRTUAL",
+        capacity: 1,
+        availabilityScheduleId: bookingSchedule!.id,
+        minNoticeMinutes: 0,
+        maxHorizonDays: 60,
+        slotIntervalMinutes: 30,
+        cancellationPolicy: args.cancellationPolicy as Prisma.InputJsonValue,
+        reschedulePolicy: args.reschedulePolicy as Prisma.InputJsonValue,
+        confirmationRequirements: { requiresPayment: true, autoConfirmOnPayment: true, requiresManualApproval: false },
+        reminderOffsetsMinutes: [1440, 60],
+        followUpDelayMinutes: 1440,
+        meetingProvider: "MANUAL",
+        active: true,
+        isTestData: args.isTestData,
+        internalNotes: "Configuración de desarrollo Fase 8. Horarios/recordatorios de prueba.",
+        resourceAssignments: { create: { tenantId: paoTenant.id, siteId: paoSite.id, resourceId: args.resourceId, priority: 0 } },
+        questions: {
+          create: args.questions.map((q, index) => ({
+            tenantId: paoTenant.id,
+            siteId: paoSite.id,
+            label: q.label,
+            helpText: q.helpText ?? null,
+            type: q.type as never,
+            required: q.required,
+            options: q.options ? (q.options as Prisma.InputJsonValue) : Prisma.JsonNull,
+            maxLength: q.maxLength ?? null,
+            position: index,
+            active: true,
+          })),
+        },
+      },
+    });
+    return created;
+  };
+  const paoServiceConfigs = [
+    { slug: "impulsa-tu-negocio", durationMinutes: 60, questions: [{ label: "¿Cuál es el objetivo principal de tu sesión?", type: "LONG_TEXT", required: true, maxLength: 1500 }] },
+    { slug: "estrategia-de-marca-personal", durationMinutes: 45, questions: [{ label: "¿Qué aspecto de tu marca personal deseas trabajar?", type: "LONG_TEXT", required: true, maxLength: 1500 }] },
+    { slug: "visa-estados-unidos", durationMinutes: 0, questions: [{ label: "¿Qué aspecto de tu proceso de visa te gustaría orientar?", type: "SHORT_TEXT", required: false, maxLength: 300 }] },
+    { slug: "visa-schengen", durationMinutes: 0, questions: [{ label: "¿Qué aspecto de tu proceso de visa te gustaría orientar?", type: "SHORT_TEXT", required: false, maxLength: 300 }] },
+    { slug: "visa-canada", durationMinutes: 0, questions: [{ label: "¿Qué aspecto de tu proceso de visa te gustaría orientar?", type: "SHORT_TEXT", required: false, maxLength: 300 }] },
+    { slug: "visa-mexico", durationMinutes: 0, questions: [{ label: "¿Qué aspecto de tu proceso de visa te gustaría orientar?", type: "SHORT_TEXT", required: false, maxLength: 300 }] },
+  ] as const;
+  for (const cfg of paoServiceConfigs) {
+    const productId = productIds[cfg.slug];
+    if (!productId) continue;
+    const isVisa = cfg.slug.startsWith("visa-");
+    await ensureBookingService({
+      productId,
+      durationMinutes: cfg.durationMinutes,
+      resourceId: paoResource.id,
+      isTestData: true,
+      cancellationPolicy: isVisa ? null : testPolicy,
+      reschedulePolicy: isVisa ? null : testPolicy,
+      questions: [...cfg.questions],
+    });
+  }
+
+  // Servicio/producto ficticio para validación funcional de la Fase 8 (no se muestra en la landing de Pao).
+  const devTestSlug = "asesoria-prueba-desarrollo";
+  let devTestProduct = await prisma.product.findUnique({ where: { siteId_slug: { siteId: paoSite.id, slug: devTestSlug } } });
+  if (!devTestProduct) {
+    const created = await createProduct(scope, {
+      name: "Asesoría de prueba (desarrollo)",
+      slug: devTestSlug,
+      sku: "DEV-SRV-TEST",
+      type: "BOOKABLE_SERVICE",
+      shortDescription: "Servicio ficticio para validar reservas, bloqueos, pagos Sandbox y notificaciones locales.",
+      description: "Servicio ficticio de desarrollo. No representa un servicio comercial real de Pao Barzallo.",
+      primaryImageId: advisoryLaptop.id,
+      priceCents: 5000,
+      compareAtPriceCents: null,
+      currency: "USD",
+      taxConfig: { taxable: true, taxClass: "development-test", taxRateBps: 0, pricesIncludeTax: true },
+      availability: "AVAILABLE",
+      visible: true,
+      featured: false,
+      sortOrder: 99,
+      attributes: { devTest: true, durationMinutes: 30, duration: "30 min", modalities: ["Virtual"], serviceKey: devTestSlug, cardDescription: "Servicio de prueba (desarrollo)." },
+      categoryIds: [categoryIds["asesorias-personalizadas"]!],
+      images: [{ mediaAssetId: advisoryLaptop.id, altText: "Asesoría de prueba (desarrollo)" }],
+      variants: [],
+      relatedProductIds: [],
+      seo: { title: "Asesoría de prueba (desarrollo)", description: "Servicio ficticio de desarrollo.", ogImageMediaId: advisoryLaptop.id, canonicalUrl: `https://paobarzallo.com/asesorias/${devTestSlug}`, indexable: false },
+    } as never);
+    devTestProduct = await prisma.product.findUniqueOrThrow({ where: { id: created.id } });
+    await publishProduct(scope, devTestProduct.id);
+  }
+  const devTestService = await ensureBookingService({
+    productId: devTestProduct.id,
+    durationMinutes: 30,
+    resourceId: testResource.id,
+    isTestData: true,
+    cancellationPolicy: testPolicy,
+    reschedulePolicy: testPolicy,
+    questions: [
+      { label: "Motivo de la sesión de prueba", type: "SHORT_TEXT", required: true, maxLength: 300 },
+      { label: "¿Confirmas que esta es una reserva de prueba sin cobro real?", type: "CHECKBOX", required: true },
+      { label: "Preferencia de contacto (opcional)", type: "SINGLE_SELECT", required: false, options: ["Correo electrónico", "Teléfono"] },
+    ],
+  });
+  if (devTestService) {
+    await prisma.bookingResourceAssignment.upsert({
+      where: { serviceId_resourceId: { serviceId: devTestService.id, resourceId: testResource.id } },
+      update: {},
+      create: { tenantId: paoTenant.id, siteId: paoSite.id, serviceId: devTestService.id, resourceId: testResource.id, priority: 0 },
+    });
+  }
+  }
+
   // Migración compatible: enriquece bloques existentes con productId estable sin tocar imágenes, orden ni ediciones
   const inicioForBind = await prisma.page.findUnique({
     where: { siteId_slug: { siteId: paoSite.id, slug: "inicio" } },

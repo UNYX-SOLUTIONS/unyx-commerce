@@ -1,10 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
 import { env } from "../../config/env.js";
-import { getPrivateUploadRoot } from "../../config/uploads.js";
+import { getObject } from "../../storage/storage.service.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { sha256 } from "../commerce/commerce.tokens.js";
 
@@ -39,10 +37,7 @@ export async function processPaymentConfirmed(tenantId: string, siteId: string, 
       }
       const asset = await prisma.digitalAsset.findFirst({ where: { id: item.digitalAssetId, productId: item.productId, tenantId, siteId } });
       if (!asset || asset.version !== item.digitalAssetVersion || !asset.active) throw new AppError(409, "DIGITAL_ASSET_VERSION_MISMATCH", "La versión del archivo digital adquirido no está disponible");
-      const filePath = path.resolve(getPrivateUploadRoot(), tenantId, siteId, item.productId, asset.fileName);
-      const base = path.resolve(getPrivateUploadRoot(), tenantId, siteId, item.productId);
-      if (!filePath.startsWith(base + path.sep)) throw new AppError(400, "INVALID_FILE_PATH", "Ruta privada inválida");
-      const buffer = await readFile(filePath);
+      const buffer = await getObject({ tenantId, siteId }, "private", `${tenantId}/${siteId}/${item.productId}/${asset.fileName}`);
       if (createHash("sha256").update(buffer).digest("hex") !== asset.checksum) throw new AppError(409, "ASSET_CORRUPTED", "Checksum del archivo digital no coincide");
       const product = await prisma.product.findFirst({ where: { id: item.productId, tenantId, siteId } });
       const attrs = (product?.attributes ?? {}) as Record<string, unknown>;
@@ -113,11 +108,13 @@ export async function downloadGrantFile(tenantId: string, siteId: string, grantI
   if (!resolved.canDownload) throw new AppError(429, "DOWNLOAD_LIMIT_REACHED", "Se alcanzó el límite de descargas de este producto");
   const asset = await prisma.digitalAsset.findFirst({ where: { id: resolved.grant.digitalAssetId, productId: resolved.grant.productId, tenantId, siteId } });
   if (!asset || asset.version !== resolved.grant.assetVersion) throw new AppError(409, "ASSET_VERSION_MISMATCH", "La versión adquirida del archivo no está disponible");
-  const base = path.resolve(getPrivateUploadRoot(), tenantId, siteId, resolved.grant.productId);
-  const filePath = path.resolve(base, resolved.grant.fileName);
-  if (!filePath.startsWith(base + path.sep)) throw new AppError(400, "INVALID_FILE_PATH", "Ruta inválida");
   let buffer: Buffer;
-  try { buffer = await readFile(filePath); } catch { await logDownload(tenantId, siteId, resolved.grant, resolved.token.id, "DENIED", "FILE_NOT_FOUND", null, context.ipHash); throw new AppError(404, "FILE_NOT_FOUND", "Archivo no encontrado"); }
+  try {
+    buffer = await getObject({ tenantId, siteId }, "private", `${tenantId}/${siteId}/${resolved.grant.productId}/${resolved.grant.fileName}`);
+  } catch {
+    await logDownload(tenantId, siteId, resolved.grant, resolved.token.id, "DENIED", "FILE_NOT_FOUND", null, context.ipHash);
+    throw new AppError(404, "FILE_NOT_FOUND", "Archivo no encontrado");
+  }
   if (createHash("sha256").update(buffer).digest("hex") !== asset.checksum) { await logDownload(tenantId, siteId, resolved.grant, resolved.token.id, "DENIED", "CHECKSUM_MISMATCH", null, context.ipHash); throw new AppError(409, "ASSET_CORRUPTED", "El archivo no supera la verificación de integridad"); }
   // Incremento atómico con control de concurrencia (Serializable + reintento)
   let granted = false;

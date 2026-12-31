@@ -378,6 +378,14 @@ export default function EditorPage() {
     }
   };
 
+  const pageKind: "landing" | "internal" | "legal" = detail.page.slug === "inicio"
+    ? "landing"
+    : detail.page.slug === "politica-de-privacidad" || detail.page.slug === "terminos-y-condiciones"
+      ? "legal"
+      : "internal";
+  const previewPage = { slug: detail.page.slug, title, kind: pageKind };
+  const pageKindLabel = pageKind === "landing" ? "Landing · Inicio" : pageKind === "legal" ? "Página interna · Legal" : "Página interna";
+
   const gridLayoutClass = leftPanelCollapsed
     ? rightPanelCollapsed
       ? PREVIEW_GRID_CLASSES.bothCollapsed
@@ -393,6 +401,7 @@ export default function EditorPage() {
           <span className="flex flex-wrap items-center gap-3">
             {detail.page.title}
             <StatusBadge status={PAGE_STATUS_LABELS[detail.page.status]} />
+            <StatusBadge status={pageKindLabel} />
             {!isArchived && publishing && <StatusBadge status="Publicando cambios…" />}
             {!isArchived && !publishing && saving && (
               <StatusBadge status="Guardando borrador…" />
@@ -639,10 +648,10 @@ export default function EditorPage() {
         <Card hover={false} className="min-w-0 p-4 sm:p-5">
           <div className="mb-4">
             <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-              Vista previa
+              Vista previa · {pageKindLabel}
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Borrador · {visibleBlocks.length} sección(es) visible(s)
+              Borrador de <span className="font-mono">{detail.page.path}</span> · {visibleBlocks.length} sección(es) visible(s)
               {selectedBlock ? ` · Seleccionada: ${blockLabel(selectedBlock)}` : ""}
             </p>
           </div>
@@ -664,6 +673,7 @@ export default function EditorPage() {
           ) : (
             <PreviewWorkspace
               renderer={previewRenderer}
+              page={previewPage}
               blocks={visibleBlocks}
               assets={previewAssets}
               device={device}
@@ -868,6 +878,7 @@ export default function EditorPage() {
         {previewRenderer ? (
           <PreviewWorkspace
             renderer={previewRenderer}
+            page={previewPage}
             blocks={visibleBlocks}
             assets={previewAssets}
             device={device}

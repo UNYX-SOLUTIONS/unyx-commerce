@@ -23,9 +23,9 @@ echo "UNYX Commerce Deployment"
 echo "========================================"
 
 echo ""
-echo "[1/7] Creating database backup..."
+echo "[1/7] Creating full backup (database + media + private files)..."
 
-./infrastructure/scripts/backup-db.sh
+ENV_FILE="$ENV_FILE" PROJECT_DIR="$PROJECT_DIR" bash ./infrastructure/scripts/backup-full.sh
 
 echo ""
 echo "[2/7] Pulling latest code..."
@@ -65,15 +65,14 @@ done
 echo "PostgreSQL is ready."
 
 echo ""
-echo "[6/7] Applying Prisma migrations..."
+echo "[6/7] Applying Prisma migrations (controlled)..."
 
-docker compose --env-file "$ENV_FILE" run --rm backend \
-    pnpm --filter @unyx-commerce/backend prisma:deploy
+CONFIRM_MIGRATION=APPLY ENV_FILE="$ENV_FILE" PROJECT_DIR="$PROJECT_DIR" bash ./infrastructure/scripts/migrate.sh
 
 echo ""
 echo "[7/7] Starting application..."
 
-docker compose --env-file "$ENV_FILE" up -d backend frontend
+docker compose --env-file "$ENV_FILE" up -d backend worker frontend
 
 sleep 5
 

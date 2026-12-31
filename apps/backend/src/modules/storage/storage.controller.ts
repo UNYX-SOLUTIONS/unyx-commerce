@@ -1,0 +1,78 @@
+import { type Request, type Response } from "express";
+import { z } from "zod";
+import { AppError } from "../../middleware/errorHandler.js";
+import { getActor } from "../cms/cms.utils.js";
+import { resolveSiteScope } from "../cms/scope.js";
+import { dryRunStorageMigration, rollbackStorageMigration, runStorageMigration } from "../../storage/storage.migration.js";
+import { getStorageOverview, saveStorageConfiguration, testStorageConnection } from "../../storage/storage.service.js";
+
+const credentialsSchema = z.object({
+  apiKey: z.string().trim().max(500).optional(),
+  endpoint: z.string().trim().max(500).optional(),
+  region: z.string().trim().max(80).optional(),
+  bucket: z.string().trim().max(160).optional(),
+  accessKey: z.string().trim().max(200).optional(),
+  secretKey: z.string().trim().max(400).optional(),
+  forcePathStyle: z.boolean().optional(),
+  prefix: z.string().trim().max(160).optional(),
+}).optional().nullable();
+
+const configSchema = z.object({
+  provider: z.enum(["local", "s3", "unyx"]),
+  privateProvider: z.enum(["local", "s3", "unyx"]).nullable().optional(),
+  projectId: z.string().trim().max(160).nullable().optional(),
+  projectName: z.string().trim().max(200).nullable().optional(),
+  credentials: credentialsSchema,
+}).strict();
+
+const visibilitySchema = z.enum(["public", "private", "all"]).default("all");
+const runSchema = z.object({
+  visibility: visibilitySchema,
+  limit: z.number().int().min(1).max(1000).optional(),
+  batchId: z.string().trim().min(4).max(120).optional(),
+}).strict();
+const rollbackSchema = z.object({ batchId: z.string().trim().min(4).max(120) }).strict();
+
+async function adminScope(req: Request) {
+  return resolveSiteScope(getActor(req), { siteId: req.query.siteId, tenantId: req.query.tenantId });
+}
+
+export async function overview(req: Request, res: Response) {
+  const scope = await adminScope(req);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await getStorageOverview(scope));
+}
+
+export async function testConnection(req: Request, res: Response) {
+  const scope = await adminScope(req);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await testStorageConnection(scope));
+}
+
+export async function saveConfig(req: Request, res: Response) {
+  const scope = await adminScope(req);
+  const parsed = configSchema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, "VALIDATION_ERROR", `Configuración de almacenamiento inválida: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+  res.json(await saveStorageConfiguration(scope, getActor(req).id, parsed.data));
+}
+
+export async function migrationPlan(req: Request, res: Response) {
+  const scope = await adminScope(req);
+  const visibility = visibilitySchema.parse(typeof req.query.visibility === "string" ? req.query.visibility : "all");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await dryRunStorageMigration(scope, { visibility }));
+}
+
+export async function migrationRun(req: Request, res: Response) {
+  const scope = await adminScope(req);
+  const parsed = runSchema.safeParse(req.body ?? {});
+  if (!parsed.success) throw new AppError(400, "VALIDATION_ERROR", `Solicitud de migración inválida: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+  res.json(await runStorageMigration(scope, getActor(req).id, parsed.data));
+}
+
+export async function migrationRollback(req: Request, res: Response) {
+  const scope = await adminScope(req);
+  const parsed = rollbackSchema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, "VALIDATION_ERROR", `Batch de migración inválido: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+  res.json(await rollbackStorageMigration(scope, getActor(req).id, parsed.data.batchId));
+}
