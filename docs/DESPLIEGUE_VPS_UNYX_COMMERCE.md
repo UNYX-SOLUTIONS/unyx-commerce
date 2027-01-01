@@ -2,7 +2,7 @@
 
 **Fecha:** 2026-12-31  
 **Referencias:** documento maestro v0.16, Fases 9A/9A.1/9A.2, `unyx-storage` (S08) y convenciones Barbosa/UNYX Storage.  
-**Estado:** **Fase 9B.1 implementada en repositorio: actualización habitual `cd /docker/unyx-commerce && git pull && bash deploy.sh`.** En staging el VPS opera con 4 contenedores healthy, commit previo `4dd295b`, imagen `dev-latest`, respaldo verificado y SUPER_ADMIN existente. La ejecución real de `deploy.sh` contra el VPS queda para el operador (este entorno no se conecta al VPS y el daemon Docker local no está disponible). No tocar DNS/Traefik/producción/volúmenes sin autorización. Ver `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md` y `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md` (antecedente).
+**Estado:** **Fase 9B.2 implementada en repositorio; despliegue pendiente del operador con `git pull && bash deploy.sh`.** Staging reportado operativo con 4 contenedores healthy, commit de referencia `3174988`, cliente Pao Barzallo, sitio `pao-barzallo`, Storage `Pao Barzallo - Commerce DEV`. La nueva migración `20270101230000_phase9b2_storage_consistency_upload_limits` y las variables nuevas se aplican automáticamente con `deploy.sh` (etapa 07); no se requiere intervención manual ni editar `.env.staging`. No se conectó al VPS ni se ejecutó Docker real en esta máquina. Ver `docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md`, `docs/VALIDACION_FASE9B_2.md`, `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md` y `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md` (antecedente).
 
 ## 1. Resumen de auditoría previa
 
@@ -159,6 +159,14 @@ bash deploy.sh
 - `update-git.sh` se mantiene por compatibilidad, pero el procedimiento vigente es `bash deploy.sh`.
 - Rollback de aplicación manual: usar el Compose preservado en `.deploy/releases/prev-*/` con `UNYX_COMMERCE_IMAGE_TAG=<tag-anterior>` y `up -d --no-deps --no-build`; **no revierte migraciones**; si el esquema es incompatible, restaurar respaldo verificado en base/entorno aislado (ver `docs/INSTALACION_Y_ACTUALIZACIONES.md`).
 - Nunca usar `docker compose down -v`, `docker system prune` global ni borrar volúmenes.
+
+### 5.1 Fase 9B.2 — migración y variables nuevas
+
+- `git pull && bash deploy.sh` aplica la migración pendiente `20270101230000_phase9b2_storage_consistency_upload_limits` (columnas nullable de límites en `StorageConfiguration` y tabla `StorageDeletionJob`), sin seed, reset ni `db push`. La migración es compatible con datos/clientes/credenciales existentes.
+- Variables opcionales con defaults seguros: `MEDIA_MAX_UPLOAD_MB=15`, `DIGITAL_MAX_UPLOAD_MB=100`, `VITE_UPLOAD_TIMEOUT_MS=900000`. `.env.staging` actual sigue funcionando sin edición; los límites también se pueden configurar por sitio en **Almacenamiento** (superadmin). `UNYX_STORAGE_TIMEOUT_MS=15000` existente sigue siendo válido para metadatos porque las subidas usan timeout por tamaño.
+- `deploy.sh` valida con `validate-env.sh` que los límites sean enteros 1–100 MB y los timeouts milisegundos positivos; no imprime secretos.
+- Nginx (`client_max_body_size 200M`) y Traefik no requieren cambios para PDF hasta 100 MB; el límite efectivo de UNYX Storage debe confirmarse en staging.
+- Validación posterior recomendada: `bash deploy.sh --status`, health/readiness, una imagen optimizada (Content-Type WebP con URL `.jpg`), un PDF de 8 MB, una eliminación con/reintento de permisos y la reconciliación dry-run. Ver `docs/VALIDACION_FASE9B_2.md` §6.
 
 ## 6. Preparación Pao Barzallo para staging
 

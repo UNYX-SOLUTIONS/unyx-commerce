@@ -15,6 +15,16 @@ export interface StorageStatsDto {
   remainingBytes: number | null;
   byCategory: Array<{ category: string; fileCount: number; storedBytes: number }>;
 }
+export interface UploadLimitsDto {
+  mediaMaxUploadMb: number;
+  digitalMaxUploadMb: number;
+  digitalPdfMaxUploadMb: number;
+  digitalOtherMaxUploadMb: number;
+  globalMediaMaxUploadMb: number;
+  globalDigitalMaxUploadMb: number;
+  siteMediaMaxUploadMb: number | null;
+  siteDigitalMaxUploadMb: number | null;
+}
 export interface StorageOverviewDto {
   siteId: string;
   provider: "local" | "s3" | "unyx";
@@ -43,6 +53,7 @@ export interface StorageOverviewDto {
     unyxOriginalPreservedForPublicImages: boolean;
     unyxContractReference: string;
   };
+  uploadLimits?: UploadLimitsDto;
 }
 export interface StorageTestConnectionDto {
   ok: boolean;
@@ -60,6 +71,8 @@ export interface StorageConfigInput {
   privateProvider?: "local" | "s3" | "unyx" | null;
   projectId?: string | null;
   projectName?: string | null;
+  mediaMaxUploadMb?: number | null;
+  digitalMaxUploadMb?: number | null;
   credentials?: {
     apiKey?: string;
     endpoint?: string;
@@ -146,4 +159,51 @@ export async function runMigration(scope: { tenantId: string; siteId: string }, 
 export async function rollbackMigration(scope: { tenantId: string; siteId: string }, batchId: string) {
   const { data } = await api.post("/v1/admin/storage/migration/rollback", { batchId }, { params: scopeParams(scope) });
   return data as MigrationRollbackDto;
+}
+export async function getUploadLimits(scope: { tenantId: string; siteId: string }) {
+  const { data } = await api.get("/v1/admin/storage/limits", { params: scopeParams(scope) });
+  return data as UploadLimitsDto;
+}
+export interface ReconciliationFindingDto {
+  id: string;
+  category: string;
+  severity: "info" | "warning" | "error";
+  entityType: string;
+  entityId: string | null;
+  objectKey: string | null;
+  visibility: string;
+  provider: string | null;
+  jobId: string | null;
+  detail: string;
+  recommendation: string;
+  retryable: boolean;
+}
+export interface ReconciliationJobDto {
+  id: string; entityType: string; entityId: string; visibility: string; provider: string; objectKey: string;
+  state: string; attempts: number; lastError: string | null; lastErrorCode: string | null; correlationId: string | null;
+  createdAt: string; updatedAt: string; remoteDeletedAt: string | null; completedAt: string | null;
+}
+export interface ReconciliationReportDto {
+  generatedAt: string;
+  dryRun: true;
+  filters: { visibility: string; entityType: string; checkRemote: boolean };
+  summary: { total: number; errors: number; warnings: number; info: number; byCategory: Record<string, number> };
+  findings: ReconciliationFindingDto[];
+  deletionJobs: ReconciliationJobDto[];
+  history: Array<{ id: string; action: string; actorUserId: string | null; createdAt: string; metadata: unknown }>;
+  limitations: string[];
+}
+export async function getStorageReconciliation(
+  scope: { tenantId: string; siteId: string },
+  filters: { visibility?: "all" | "public" | "private"; entityType?: "all" | "media" | "digital" | "object" | "deletion" | "version"; checkRemote?: boolean } = {}
+) {
+  const { data } = await api.get("/v1/admin/storage/reconciliation", { params: { ...scopeParams(scope), ...filters } });
+  return data as ReconciliationReportDto;
+}
+export async function runReconciliationAction(
+  scope: { tenantId: string; siteId: string },
+  input: { action: "retry_deletion"; jobId: string }
+) {
+  const { data } = await api.post("/v1/admin/storage/reconciliation/actions", input, { params: scopeParams(scope) });
+  return data as { ok: boolean; job: { id: string; state: string; attempts: number; lastError: string | null; lastErrorCode: string | null } };
 }

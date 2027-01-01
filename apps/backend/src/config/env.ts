@@ -29,6 +29,8 @@ const envSchema = z.object({
   TZ: z.string().default("America/Guayaquil"),
   WORKER_POLL_MS: z.coerce.number().int().min(200).max(60000).default(2000),
   MAX_UPLOAD_MB: z.coerce.number().min(1).max(100).default(15),
+  MEDIA_MAX_UPLOAD_MB: z.coerce.number().min(1).max(100).optional(),
+  DIGITAL_MAX_UPLOAD_MB: z.coerce.number().min(1).max(100).default(100),
   BOOKING_HOLD_TTL_MINUTES: z.coerce.number().int().min(1).max(240).default(15),
   STORAGE_PROVIDER: z.enum(["local", "s3", "unyx"]).default("local"),
   STORAGE_S3_ENDPOINT: z.string().default(""),
@@ -75,4 +77,9 @@ const validatedEnv = envSchema.superRefine((data, ctx) => {
   }
 });
 
-export const env = validatedEnv.parse(process.env);
+const parsedEnv = validatedEnv.parse(process.env);
+
+export const env = {
+  ...parsedEnv,
+  MEDIA_MAX_UPLOAD_MB: parsedEnv.MEDIA_MAX_UPLOAD_MB ?? parsedEnv.MAX_UPLOAD_MB,
+};

@@ -14,6 +14,12 @@ export const productTypeEnum = z.enum(["DIGITAL", "PHYSICAL", "SERVICE", "BOOKAB
 export const productStatusEnum = z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]);
 export const availabilityEnum = z.enum(["AVAILABLE", "COMING_SOON", "OUT_OF_STOCK", "UNAVAILABLE"]);
 
+export const digitalPolicySchema = z.object({
+  maxDownloads: z.preprocess((value) => (value === "" || value === undefined ? undefined : value), z.coerce.number().int().min(0).max(100000).nullable().optional()),
+  accessPeriodDays: z.preprocess((value) => (value === "" || value === undefined ? undefined : value), z.coerce.number().int().min(0).max(36500).nullable().optional()),
+  linkTtlMinutes: z.preprocess((value) => (value === "" || value === undefined ? undefined : value), z.coerce.number().int().min(5).max(1440).optional()),
+}).strict();
+
 export const productInputSchema = z.object({
   name: z.string().trim().min(1, "El nombre es obligatorio").max(160),
   slug: slugSchema,
@@ -37,7 +43,18 @@ export const productInputSchema = z.object({
   relatedProductIds: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
   physical: z.object({ weightGrams: z.coerce.number().int().min(0).max(1000000).nullable().optional(), lengthCm: z.coerce.number().min(0).max(1000).nullable().optional(), widthCm: z.coerce.number().min(0).max(1000).nullable().optional(), heightCm: z.coerce.number().min(0).max(1000).nullable().optional() }).strict().optional(),
   seo: seoSchema.optional(),
-}).strict();
+}).strict().superRefine((data, ctx) => {
+  const policy = data.attributes?.digitalPolicy;
+  if (policy === undefined) return;
+  const parsed = digitalPolicySchema.safeParse(policy);
+  if (!parsed.success) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["attributes", "digitalPolicy"],
+      message: `Política digital inválida: ${parsed.error.issues.map((issue) => issue.message).join("; ")} (vacío = ilimitado/sin vencimiento; 0 = sin descargas/acceso inmediatamente vencido; N = límite)`,
+    });
+  }
+});
 
 export const categoryInputSchema = z.object({
   name: z.string().trim().min(1).max(120),

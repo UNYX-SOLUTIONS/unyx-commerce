@@ -8,6 +8,7 @@ import StatusBadge from "@/components/common/StatusBadge";
 import Modal from "@/components/common/Modal";
 import EmptyState from "@/components/common/EmptyState";
 import SkeletonLoader from "@/components/common/SkeletonLoader";
+import SlugField from "@/components/common/SlugField";
 import { useToast } from "@/hooks/useToast";
 import { useCmsSite } from "@/modules/cms/hooks/useCmsSite";
 import { getApiErrorMessage } from "@/utils/apiError";
@@ -73,7 +74,18 @@ export default function CategoriesPage() {
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Editar categoría" : "Nueva categoría"} size="md">
         <div className="space-y-3">
           <input className={input} placeholder="Nombre" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <input className={input} placeholder="slug-de-categoria" value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} />
+          <SlugField
+            label="Slug"
+            required
+            name={form.name}
+            value={form.slug}
+            onChange={(slug) => setForm({ ...form, slug })}
+            autoFromName={!editing}
+            takenSlugs={rows.map((c) => c.slug)}
+            excludeSlug={editing?.slug}
+            placeholder="slug-de-categoria"
+            inputClassName={input}
+          />
           <textarea className={input} rows={3} placeholder="Descripción" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           <select className={input} value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}><option value="">Sin categoría padre</option>{rows.filter((r) => r.id !== editing?.id).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
           <div className="grid grid-cols-2 gap-2"><input type="number" min={0} className={input} aria-label="Orden" value={form.order} onChange={(e) => setForm({ ...form, order: Number(e.target.value) })} /><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.visible} onChange={(e) => setForm({ ...form, visible: e.target.checked })} />Visible</label></div>

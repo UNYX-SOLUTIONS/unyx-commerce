@@ -39,20 +39,35 @@ export function notFound(req: Request, res: Response) {
   });
 }
 
+function requestIdOf(req: Request): string | undefined {
+  const id = (req as Request & { id?: unknown }).id;
+  if (typeof id === "string" && id) return id;
+  const header = req.headers["x-request-id"];
+  return typeof header === "string" && header ? header : undefined;
+}
+
 export function errorHandler(
   error: unknown,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction
 ) {
-  logger.error({ err: error }, "error no controlado");
+  const requestId = requestIdOf(req);
+  const meta = { err: error, requestId };
+  if (error instanceof AppError && error.status < 500) logger.warn(meta, "solicitud rechazada");
+  else logger.error(meta, "error no controlado");
+  if (requestId) {
+    res.setHeader("x-request-id", requestId);
+    res.setHeader("x-correlation-id", requestId);
+  }
+  const withRequestId = (payload: Record<string, unknown>) => (requestId ? { ...payload, requestId, correlationId: requestId } : payload);
 
   if (error instanceof ZodError) {
-    return res.status(400).json({
+    return res.status(400).json(withRequestId({
       error: "Datos inválidos",
       code: "VALIDATION_ERROR",
       details: error.issues,
-    });
+    }));
   }
 
   if (
@@ -62,37 +77,37 @@ export function errorHandler(
     (error as { name?: unknown }).name === "MulterError"
   ) {
     const code = (error as { code?: unknown }).code;
-    return res.status(400).json({
+    return res.status(400).json(withRequestId({
       error:
         code === "LIMIT_FILE_SIZE"
-          ? "El archivo supera el tamaño máximo permitido"
+          ? "El archivo supera el tamaño máximo permitido por el servidor. Revisa el límite vigente (multimedia o PDF digital)."
           : "No fue posible procesar el archivo adjunto",
       code: "UPLOAD_ERROR",
-    });
+    }));
   }
 
   if (isPrismaError(error, "P2002")) {
-    return res.status(409).json({ error: "Registro duplicado", code: "CONFLICT" });
+    return res.status(409).json(withRequestId({ error: "Registro duplicado", code: "CONFLICT" }));
   }
 
   if (isPrismaError(error, "P2025")) {
-    return res.status(404).json({ error: "Registro no encontrado", code: "NOT_FOUND" });
+    return res.status(404).json(withRequestId({ error: "Registro no encontrado", code: "NOT_FOUND" }));
   }
 
   if (error instanceof AppError) {
-    return res.status(error.status).json({ error: error.message, code: error.code });
+    return res.status(error.status).json(withRequestId({ error: error.message, code: error.code }));
   }
 
   const status = getErrorStatus(error);
   if (env.NODE_ENV === "production") {
-    return res.status(status).json({
+    return res.status(status).json(withRequestId({
       error: "Error interno del servidor",
       code: "INTERNAL_ERROR",
-    });
+    }));
   }
 
   const message = error instanceof Error ? error.message : "Error interno del servidor";
   const stack = error instanceof Error ? error.stack : undefined;
 
-  res.status(status).json({ error: message, code: "INTERNAL_ERROR", stack });
+  res.status(status).json(withRequestId({ error: message, code: "INTERNAL_ERROR", stack }));
 }

@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { access, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { env } from "../config/env.js";
 import { getPrivateUploadRoot, getUploadRoot } from "../config/uploads.js";
@@ -57,11 +57,19 @@ export interface StorageStats {
   byCategory: Array<{ category: string; fileCount: number; storedBytes: number }>;
 }
 
+export interface StorageRemoteInfo {
+  exists: boolean;
+  mimeType?: string | null;
+  sizeBytes?: number | null;
+  metadata?: Record<string, unknown> | null;
+}
+
 export interface StorageProvider {
   readonly name: string;
   put(visibility: StorageVisibility, key: string, data: Buffer, options?: StoragePutOptions): Promise<StoragePutResult>;
   get(visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<Buffer>;
   delete(visibility: StorageVisibility, key: string, options?: StorageDeleteOptions): Promise<void>;
+  inspectRemote?(visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<StorageRemoteInfo>;
   healthCheck(): Promise<StorageHealth>;
   describe(): Record<string, unknown>;
   stats?(): Promise<StorageStats | null>;
@@ -128,6 +136,17 @@ export class LocalStorageProvider implements StorageProvider {
       await unlink(safeResolve(this.root(visibility), key));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+
+  async inspectRemote(visibility: StorageVisibility, key: string): Promise<StorageRemoteInfo> {
+    try {
+      const target = safeResolve(this.root(visibility), key);
+      const fileStat = await stat(target);
+      return { exists: fileStat.isFile(), sizeBytes: fileStat.size, mimeType: mimeFromKey(key) };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { exists: false };
+      throw error;
     }
   }
 
@@ -250,6 +269,17 @@ export class S3CompatibleStorageProvider implements StorageProvider {
     }
   }
 
+  async inspectRemote(visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<StorageRemoteInfo> {
+    try {
+      const response = await this.signedRequest("HEAD", options?.remoteId ?? this.objectKey(visibility, key));
+      const length = Number(response.headers.get("content-length") ?? "");
+      return { exists: true, sizeBytes: Number.isFinite(length) ? length : null, mimeType: response.headers.get("content-type") };
+    } catch (error) {
+      if (error instanceof AppError && error.status === 404) return { exists: false };
+      throw error;
+    }
+  }
+
   async healthCheck(): Promise<StorageHealth> {
     try {
       await this.signedRequest("HEAD");
@@ -323,7 +353,7 @@ export class UnyxStorageProvider implements StorageProvider {
     }
   }
 
-  private async request(method: "GET" | "POST" | "DELETE", pathname: string, init: RequestInit = {}): Promise<Response> {
+  private async request(method: "GET" | "POST" | "DELETE", pathname: string, init: RequestInit = {}, timeoutOverrideMs?: number): Promise<Response> {
     this.requireConfig();
     const headers = new Headers(init.headers ?? {});
     headers.set("X-API-Key", this.config.apiKey);
@@ -334,7 +364,7 @@ export class UnyxStorageProvider implements StorageProvider {
         ...init,
         method,
         headers,
-        signal: AbortSignal.timeout(this.config.timeoutMs),
+        signal: AbortSignal.timeout(Math.max(1000, timeoutOverrideMs ?? this.config.timeoutMs)),
       });
     } catch (error) {
       const message = error instanceof Error && /timeout|abort/i.test(`${error.name} ${error.message}`) ? "Tiempo de espera agotado con UNYX Storage" : "No fue posible conectar con UNYX Storage";
@@ -348,12 +378,22 @@ export class UnyxStorageProvider implements StorageProvider {
       upstreamCode = body?.error?.code ?? "";
       upstreamMessage = body?.error?.message ?? "";
     } catch { /* respuesta no JSON */ }
+    const sanitize = (value: string) => value
+      .split(this.config.apiKey).join("[redacted]")
+      .replace(/https?:\/\/\S+/gi, "[url-redacted]")
+      .slice(0, 300);
+    upstreamCode = sanitize(upstreamCode);
+    upstreamMessage = sanitize(upstreamMessage);
     if (response.status === 404) throw new AppError(404, upstreamCode || "FILE_NOT_FOUND", upstreamMessage || "Archivo no encontrado en UNYX Storage");
-    if (response.status === 401 || response.status === 403) throw new AppError(502, "UNYX_STORAGE_AUTH_ERROR", "UNYX Storage rechazó la API Key o permisos del proyecto");
+    if (response.status === 401 || response.status === 403) {
+      const reason = `HTTP ${response.status}${upstreamCode ? ` ${upstreamCode}` : ""}${upstreamMessage ? `: ${upstreamMessage}` : ""}`;
+      throw new AppError(502, response.status === 403 ? "UNYX_STORAGE_FORBIDDEN" : "UNYX_STORAGE_AUTH_ERROR", `UNYX Storage rechazó la API Key o permisos del proyecto (${reason})`);
+    }
     if (response.status === 413) throw new AppError(413, "UNYX_STORAGE_FILE_TOO_LARGE", "El archivo excede el tamaño permitido por UNYX Storage");
     if (response.status === 415) throw new AppError(415, upstreamCode || "UNYX_STORAGE_UNSUPPORTED_TYPE", "UNYX Storage no soporta este tipo de archivo");
     if (response.status === 409) throw new AppError(409, upstreamCode || "UNYX_STORAGE_CONFLICT", upstreamMessage || "Conflicto en UNYX Storage");
     if (response.status === 400 || response.status === 422) throw new AppError(400, upstreamCode || "UNYX_STORAGE_VALIDATION_ERROR", upstreamMessage || "Solicitud inválida para UNYX Storage");
+    if (response.status === 429) throw new AppError(429, "UNYX_STORAGE_RATE_LIMITED", "UNYX Storage limitó temporalmente las solicitudes; reintenta más tarde");
     throw new AppError(503, "UNYX_STORAGE_UNAVAILABLE", `UNYX Storage no disponible (HTTP ${response.status})`);
   }
 
@@ -377,7 +417,9 @@ export class UnyxStorageProvider implements StorageProvider {
     form.append("external_entity_id", sanitizeExternalRef(options?.externalEntityId ?? normalizedKey));
     form.append("metadata", metadataJson);
     const idempotencyKey = options?.idempotencyKey ?? `uc-${sha256Hex(Buffer.from(`${visibility}:${normalizedKey}:${checksum}`)).slice(0, 48)}`;
-    const response = await this.request("POST", "/api/v1/files", { body: form, headers: { "Idempotency-Key": idempotencyKey } });
+    // Timeout específico para transferencias grandes: no depende del timeout corto de metadatos.
+    const uploadTimeoutMs = Math.min(1_800_000, Math.max(this.config.timeoutMs, 120_000 + Math.ceil(data.length / (20 * 1024)) * 1000));
+    const response = await this.request("POST", "/api/v1/files", { body: form, headers: { "Idempotency-Key": idempotencyKey } }, uploadTimeoutMs);
     const body = await response.json() as { success?: boolean; data?: Record<string, unknown> };
     const remote = body?.data;
     if (!body?.success || !remote || typeof remote.id !== "string") throw new AppError(502, "UNYX_STORAGE_INVALID_RESPONSE", "Respuesta inválida de UNYX Storage");
@@ -392,8 +434,8 @@ export class UnyxStorageProvider implements StorageProvider {
       metadata: {
         storedSha256: typeof remote.stored_sha256 === "string" ? remote.stored_sha256 : null,
         originalSha256: originalSha || checksum,
-        originalSizeBytes: toSafeNumber(remote.original_size_bytes),
-        storedSizeBytes: toSafeNumber(remote.stored_size_bytes),
+        originalSizeBytes: toSafeNumber(remote.original_size_bytes) || data.length,
+        storedSizeBytes: toSafeNumber(remote.stored_size_bytes) || data.length,
         storedPhysicalBytes: toSafeNumber(remote.stored_physical_bytes),
         originalRetained: Boolean(remote.original_retained),
         optimizationProfile: remote.optimization_profile ?? null,
@@ -401,6 +443,14 @@ export class UnyxStorageProvider implements StorageProvider {
         primaryRepresentation: remote.primary_representation ?? null,
         optimizationStatus: remote.optimization_status ?? null,
         optimizationError: remote.optimization_error ?? null,
+        compressionPercent: remote.compression_percent ?? remote.reduction_percent ?? null,
+        processingTimeMs: remote.processing_time_ms ?? null,
+        originalMimeType: typeof remote.original_mime_type === "string" ? remote.original_mime_type : mimeType,
+        storedMimeType: typeof remote.mime_type === "string" ? remote.mime_type : mimeType,
+        originalWidth: remote.original_width == null ? null : toSafeNumber(remote.original_width),
+        originalHeight: remote.original_height == null ? null : toSafeNumber(remote.original_height),
+        storedWidth: remote.stored_width == null ? null : toSafeNumber(remote.stored_width),
+        storedHeight: remote.stored_height == null ? null : toSafeNumber(remote.stored_height),
         category: remote.category ?? category,
         visibility: remote.visibility ?? null,
         variants: Array.isArray(remote.variants) ? remote.variants : [],
@@ -411,15 +461,25 @@ export class UnyxStorageProvider implements StorageProvider {
   async get(visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<Buffer> {
     if (!options?.remoteId) throw new AppError(409, "UNYX_STORAGE_REMOTE_ID_REQUIRED", "El archivo no tiene identificador remoto de UNYX Storage; ejecuta la migración de almacenamiento");
     const representation = options.representation ?? (visibility === "private" ? "original" : "primary");
-    let response: Response;
-    try {
-      response = await this.request("GET", `/api/v1/files/${encodeURIComponent(options.remoteId)}/download?representation=${encodeURIComponent(representation)}`);
-    } catch (error) {
-      if (representation !== "primary" && error instanceof AppError && error.status === 404) {
-        response = await this.request("GET", `/api/v1/files/${encodeURIComponent(options.remoteId)}/download?representation=primary`);
-      } else {
+    const candidates = visibility === "private"
+      ? [representation]
+      : [...new Set([representation, "primary", "original"])];
+    let response: Response | null = null;
+    let lastError: unknown = null;
+    const downloadTimeoutMs = Math.max(this.config.timeoutMs, 100_000);
+    for (const candidate of candidates) {
+      try {
+        response = await this.request("GET", `/api/v1/files/${encodeURIComponent(options.remoteId)}/download?representation=${encodeURIComponent(candidate)}`, {}, downloadTimeoutMs);
+        break;
+      } catch (error) {
+        lastError = error;
+        if (error instanceof AppError && error.status === 404) continue;
         throw error;
       }
+    }
+    if (!response) {
+      if (lastError instanceof AppError) throw lastError;
+      throw new AppError(404, "FILE_NOT_FOUND", "Archivo no encontrado en UNYX Storage");
     }
     const buffer = Buffer.from(await response.arrayBuffer());
     if (options.expectedSha256 && sha256Hex(buffer) !== options.expectedSha256) {
@@ -435,6 +495,40 @@ export class UnyxStorageProvider implements StorageProvider {
       await this.request("DELETE", `/api/v1/files/${encodeURIComponent(options.remoteId)}`);
     } catch (error) {
       if (error instanceof AppError && error.status === 404) return;
+      throw error;
+    }
+  }
+
+  async inspectRemote(_visibility: StorageVisibility, _key: string, options?: StorageGetOptions): Promise<StorageRemoteInfo> {
+    if (!options?.remoteId) return { exists: false };
+    try {
+      const response = await this.request("GET", `/api/v1/files/${encodeURIComponent(options.remoteId)}`);
+      const body = await response.json() as { success?: boolean; data?: Record<string, unknown> };
+      const data = body?.data;
+      if (!body?.success || !data) return { exists: true, mimeType: null, sizeBytes: null };
+      return {
+        exists: true,
+        mimeType: typeof data.mime_type === "string" ? data.mime_type : null,
+        sizeBytes: data.stored_size_bytes == null ? null : toSafeNumber(data.stored_size_bytes),
+        metadata: {
+          originalMimeType: typeof data.original_mime_type === "string" ? data.original_mime_type : null,
+          storedMimeType: typeof data.mime_type === "string" ? data.mime_type : null,
+          originalSizeBytes: data.original_size_bytes == null ? null : toSafeNumber(data.original_size_bytes),
+          storedSizeBytes: data.stored_size_bytes == null ? null : toSafeNumber(data.stored_size_bytes),
+          storedPhysicalBytes: data.stored_physical_bytes == null ? null : toSafeNumber(data.stored_physical_bytes),
+          originalRetained: Boolean(data.original_retained),
+          primaryRepresentation: data.primary_representation ?? null,
+          optimizationStatus: data.optimization_status ?? null,
+          optimizationError: data.optimization_error ?? null,
+          originalWidth: data.original_width == null ? null : toSafeNumber(data.original_width),
+          originalHeight: data.original_height == null ? null : toSafeNumber(data.original_height),
+          storedWidth: data.stored_width == null ? null : toSafeNumber(data.stored_width),
+          storedHeight: data.stored_height == null ? null : toSafeNumber(data.stored_height),
+          compressionPercent: data.compression_percent ?? null,
+        },
+      };
+    } catch (error) {
+      if (error instanceof AppError && error.status === 404) return { exists: false };
       throw error;
     }
   }

@@ -32,6 +32,22 @@ done
 case "${APP_ENV:-}" in development|staging|production) ;; *) fail "APP_ENV debe ser development, staging o production";; esac
 case "${NODE_ENV:-}" in development|test|production) ;; *) fail "NODE_ENV debe ser development, test o production";; esac
 case "${STORAGE_PROVIDER:-}" in local|s3|unyx) ;; *) fail "STORAGE_PROVIDER debe ser local, s3 o unyx";; esac
+for limit_var in MAX_UPLOAD_MB MEDIA_MAX_UPLOAD_MB DIGITAL_MAX_UPLOAD_MB; do
+  limit_value="$(printenv "$limit_var" 2>/dev/null || true)"
+  if [ -n "$limit_value" ]; then
+    if ! [[ "$limit_value" =~ ^[0-9]+$ ]] || [ "$limit_value" -lt 1 ] || [ "$limit_value" -gt 100 ]; then
+      fail "$limit_var debe ser un entero entre 1 y 100 (MB)"
+    fi
+  fi
+done
+for timeout_var in UNYX_STORAGE_TIMEOUT_MS VITE_UPLOAD_TIMEOUT_MS; do
+  timeout_value="$(printenv "$timeout_var" 2>/dev/null || true)"
+  if [ -n "$timeout_value" ]; then
+    if ! [[ "$timeout_value" =~ ^[0-9]+$ ]] || [ "$timeout_value" -lt 1000 ]; then
+      fail "$timeout_var debe ser un entero positivo en milisegundos (>=1000)"
+    fi
+  fi
+done
 
 if [ "${STORAGE_PROVIDER:-}" = "unyx" ]; then
   require_var UNYX_STORAGE_API_URL

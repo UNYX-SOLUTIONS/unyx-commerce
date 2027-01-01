@@ -16,12 +16,15 @@ import { getApiErrorMessage } from "@/utils/apiError";
 import {
   getMigrationPlan,
   getStorageOverview,
+  getStorageReconciliation,
   rollbackMigration,
   runMigration,
+  runReconciliationAction,
   saveStorageConfig,
   testStorageConnection,
   type MigrationPlanDto,
   type MigrationRunDto,
+  type ReconciliationReportDto,
   type StorageConfigInput,
   type StorageOverviewDto,
   type StorageTestConnectionDto,
@@ -61,7 +64,14 @@ export default function StorageSettingsPage() {
   const [testResult, setTestResult] = useState<StorageTestConnectionDto | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [form, setForm] = useState<StorageConfigInput>({ provider: "local", privateProvider: null, projectId: "", projectName: "", credentials: {} });
+  const [form, setForm] = useState<StorageConfigInput>({ provider: "local", privateProvider: null, projectId: "", projectName: "", mediaMaxUploadMb: null, digitalMaxUploadMb: null, credentials: {} });
+  const [mediaLimitInput, setMediaLimitInput] = useState("");
+  const [digitalLimitInput, setDigitalLimitInput] = useState("");
+  const [reconVisibility, setReconVisibility] = useState<"public" | "private" | "all">("all");
+  const [reconType, setReconType] = useState<"all" | "media" | "digital" | "object" | "deletion" | "version">("all");
+  const [reconReport, setReconReport] = useState<ReconciliationReportDto | null>(null);
+  const [reconBusy, setReconBusy] = useState(false);
+  const [retryJobId, setRetryJobId] = useState<string | null>(null);
   const [visibility, setVisibility] = useState<"public" | "private" | "all">("all");
   const [plan, setPlan] = useState<MigrationPlanDto | null>(null);
   const [runResult, setRunResult] = useState<MigrationRunDto | null>(null);
@@ -81,8 +91,12 @@ export default function StorageSettingsPage() {
         privateProvider: data.privateProvider,
         projectId: data.projectId ?? "",
         projectName: data.projectName ?? "",
+        mediaMaxUploadMb: data.uploadLimits?.siteMediaMaxUploadMb ?? null,
+        digitalMaxUploadMb: data.uploadLimits?.siteDigitalMaxUploadMb ?? null,
         credentials: {},
       });
+      setMediaLimitInput(data.uploadLimits?.siteMediaMaxUploadMb != null ? String(data.uploadLimits.siteMediaMaxUploadMb) : "");
+      setDigitalLimitInput(data.uploadLimits?.siteDigitalMaxUploadMb != null ? String(data.uploadLimits.siteDigitalMaxUploadMb) : "");
     } catch (e) {
       const message = getApiErrorMessage(e, "No fue posible cargar la configuración de almacenamiento.");
       setError(message); showError(message);
@@ -111,16 +125,37 @@ export default function StorageSettingsPage() {
         if (typeof value === "string" && value.trim()) cleaned[key] = value.trim();
         else if (typeof value === "boolean") cleaned[key] = value;
       }
+      const parseLimit = (raw: string): number | null | undefined => {
+        const trimmed = raw.trim();
+        if (!trimmed) return null;
+        const parsed = Number(trimmed);
+        if (!Number.isInteger(parsed) || parsed < 1) throw new Error("Los límites de carga deben ser enteros positivos en MB (o vacío para el máximo global).");
+        return parsed;
+      };
+      const mediaLimit = parseLimit(mediaLimitInput);
+      const digitalLimit = parseLimit(digitalLimitInput);
       const payload: StorageConfigInput = {
         provider: form.provider,
         privateProvider: form.privateProvider ?? null,
         projectId: form.projectId?.trim() || null,
         projectName: form.projectName?.trim() || null,
+        mediaMaxUploadMb: mediaLimit,
+        digitalMaxUploadMb: digitalLimit,
         credentials: Object.keys(cleaned).length > 0 ? cleaned : undefined,
       };
       const updated = await saveStorageConfig(scope, payload);
       setOverview(updated);
-      setForm({ provider: updated.provider, privateProvider: updated.privateProvider, projectId: updated.projectId ?? "", projectName: updated.projectName ?? "", credentials: {} });
+      setForm({
+        provider: updated.provider,
+        privateProvider: updated.privateProvider,
+        projectId: updated.projectId ?? "",
+        projectName: updated.projectName ?? "",
+        mediaMaxUploadMb: updated.uploadLimits?.siteMediaMaxUploadMb ?? null,
+        digitalMaxUploadMb: updated.uploadLimits?.siteDigitalMaxUploadMb ?? null,
+        credentials: {},
+      });
+      setMediaLimitInput(updated.uploadLimits?.siteMediaMaxUploadMb != null ? String(updated.uploadLimits.siteMediaMaxUploadMb) : "");
+      setDigitalLimitInput(updated.uploadLimits?.siteDigitalMaxUploadMb != null ? String(updated.uploadLimits.siteDigitalMaxUploadMb) : "");
       showSuccess("Configuración de almacenamiento guardada de forma cifrada.");
     } catch (e) { showError(getApiErrorMessage(e, "No fue posible guardar la configuración de almacenamiento.")); }
     finally { setSaving(false); }
@@ -163,6 +198,28 @@ export default function StorageSettingsPage() {
       await load();
     } catch (e) { showError(getApiErrorMessage(e, "No fue posible revertir la migración.")); }
     finally { setMigrationBusy(false); }
+  };
+
+  const runReconciliation = async () => {
+    try {
+      setReconBusy(true);
+      const report = await getStorageReconciliation(scope, { visibility: reconVisibility, entityType: reconType, checkRemote: true });
+      setReconReport(report);
+      showSuccess(`Diagnóstico dry-run completado: ${report.summary.errors} error(es), ${report.summary.warnings} aviso(s), ${report.summary.info} informativo(s).`);
+    } catch (e) { showError(getApiErrorMessage(e, "No fue posible ejecutar la reconciliación.")); }
+    finally { setReconBusy(false); }
+  };
+
+  const retryReconciliationJob = async () => {
+    if (!retryJobId) return;
+    try {
+      setReconBusy(true);
+      const result = await runReconciliationAction(scope, { action: "retry_deletion", jobId: retryJobId });
+      showSuccess(`Reintento ejecutado: estado ${result.job.state} (intentos: ${result.job.attempts}).`);
+      setRetryJobId(null);
+      await runReconciliation();
+    } catch (e) { showError(getApiErrorMessage(e, "El reintento de eliminación falló; la referencia local se conservó si Storage rechazó la operación.")); }
+    finally { setReconBusy(false); }
   };
 
   if (!ready) return <CmsNoSite title="Almacenamiento" />;
@@ -241,6 +298,7 @@ export default function StorageSettingsPage() {
               <div className="mt-3 space-y-2 text-xs text-slate-600 dark:text-slate-300">
                 <p>{overview.capabilities.unyxPublicEnabled ? "Imágenes públicas optimizadas y original conservado (categoría catalog)." : "Medios públicos en el proveedor configurado."}</p>
                 <p>{overview.capabilities.unyxPrivateEnabled ? "Privados en UNYX Storage solo PDF; UNYX Commerce controla grants, tokens y límites." : "Privados en el proveedor privado configurado; sin URL pública permanente."}</p>
+                <p>Límites de carga efectivos: multimedia <strong>{overview.uploadLimits?.mediaMaxUploadMb ?? "—"} MB</strong> · PDF digital <strong>{overview.uploadLimits?.digitalPdfMaxUploadMb ?? "—"} MB</strong> · otros digitales <strong>{overview.uploadLimits?.digitalOtherMaxUploadMb ?? "—"} MB</strong>.</p>
                 {overview.inventory.migrationBatches.length > 0 && <p>Lotes migrados: {overview.inventory.migrationBatches.length} · último {overview.inventory.migrationBatches[0]!.batchId}</p>}
                 <Link to="/sitio-web/multimedia" className="inline-flex items-center gap-1.5 font-semibold text-blue-600 hover:underline dark:text-blue-400"><ImageIcon className="h-3.5 w-3.5" />Administrar archivos en Multimedia</Link>
               </div>
@@ -267,6 +325,8 @@ export default function StorageSettingsPage() {
                       <label className="space-y-1 md:col-span-2"><span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">API Key de UNYX Storage (se guarda cifrada; nunca se muestra)</span><input type="password" autoComplete="new-password" value={String(creds.apiKey ?? "")} onChange={(e) => setCred("apiKey", e.target.value)} placeholder={overview.credentialsConfigured && overview.credentialsSource === "site-encrypted" ? "Dejar vacío para conservar la API Key actual" : "unyx_dev_…"} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900" /></label>
                     </>
                   )}
+                  <label className="space-y-1"><span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Límite multimedia por sitio (MB, vacío = global {overview.uploadLimits?.globalMediaMaxUploadMb ?? 15})</span><input type="number" min={1} max={overview.uploadLimits?.globalMediaMaxUploadMb ?? 15} value={mediaLimitInput} onChange={(e) => setMediaLimitInput(e.target.value)} placeholder={`Global: ${overview.uploadLimits?.globalMediaMaxUploadMb ?? 15}`} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900" /></label>
+                  <label className="space-y-1"><span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Límite PDF digital por sitio (MB, vacío = global {overview.uploadLimits?.globalDigitalMaxUploadMb ?? 100})</span><input type="number" min={1} max={overview.uploadLimits?.globalDigitalMaxUploadMb ?? 100} value={digitalLimitInput} onChange={(e) => setDigitalLimitInput(e.target.value)} placeholder={`Global: ${overview.uploadLimits?.globalDigitalMaxUploadMb ?? 100}`} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900" /></label>
                   {needsS3 && (
                     <>
                       <label className="space-y-1"><span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Endpoint S3</span><input value={String(creds.endpoint ?? "")} onChange={(e) => setCred("endpoint", e.target.value)} placeholder="https://s3.example.invalid" className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900" /></label>
@@ -318,6 +378,76 @@ export default function StorageSettingsPage() {
                 </div>
               </Card>
             </>
+          )}
+
+          {isSuperAdmin && (
+            <Card hover={false} className="p-5">
+              <div className="mb-4 flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-slate-500" /><h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">Reconciliación Commerce ↔ UNYX Storage</h2></div>
+              <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">
+                Diagnóstico dry-run de inconsistencias: referencias locales sin objeto remoto, objetos sin referencia local, eliminaciones pendientes/fallidas, cargas incompletas, checksums y versiones inconsistentes. No elimina archivos huérfanos automáticamente ni interviene otros clientes/sitios. Las acciones de reintento son explícitas y auditadas.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <select value={reconVisibility} onChange={(e) => setReconVisibility(e.target.value as typeof reconVisibility)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"><option value="all">Públicos y privados</option><option value="public">Públicos</option><option value="private">Privados</option></select>
+                <select value={reconType} onChange={(e) => setReconType(e.target.value as typeof reconType)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"><option value="all">Todos los tipos</option><option value="media">Multimedia</option><option value="digital">Digital</option><option value="object">Objetos</option><option value="deletion">Eliminaciones</option><option value="version">Versiones</option></select>
+                <ActionButton variant="secondary" onClick={() => void runReconciliation()} disabled={reconBusy}>{reconBusy ? "Procesando…" : "Ejecutar diagnóstico (dry-run)"}</ActionButton>
+              </div>
+              {reconReport && (
+                <div className="mt-4 space-y-3">
+                  <div className="grid gap-2 rounded-lg border border-slate-200 p-3 text-xs sm:grid-cols-4 dark:border-slate-800">
+                    <div><p className="text-slate-500">Hallazgos</p><p className="font-bold">{reconReport.summary.total}</p></div>
+                    <div><p className="text-slate-500">Errores</p><p className="font-bold text-rose-700 dark:text-rose-300">{reconReport.summary.errors}</p></div>
+                    <div><p className="text-slate-500">Avisos</p><p className="font-bold text-amber-700 dark:text-amber-300">{reconReport.summary.warnings}</p></div>
+                    <div><p className="text-slate-500">Informativos</p><p className="font-bold text-slate-700 dark:text-slate-300">{reconReport.summary.info}</p></div>
+                  </div>
+                  <div className="space-y-1 text-[11px] text-slate-500">
+                    {reconReport.limitations.map((note, index) => <p key={index}>• {note}</p>)}
+                  </div>
+                  {reconReport.findings.length === 0 ? <p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500 dark:border-slate-800">Sin inconsistencias para los filtros seleccionados.</p> : (
+                    <div className="max-h-80 space-y-2 overflow-auto">
+                      {reconReport.findings.map((finding) => (
+                        <div key={finding.id} className={`rounded-lg border p-3 text-xs ${finding.severity === "error" ? "border-rose-200 bg-rose-50/60 dark:border-rose-500/30 dark:bg-rose-500/5" : finding.severity === "warning" ? "border-amber-200 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-500/5" : "border-slate-200 dark:border-slate-800"}`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-semibold">{finding.category} · {finding.entityType}{finding.entityId ? ` · ${finding.entityId}` : ""}</p>
+                            <span className="text-[10px] uppercase text-slate-500">{finding.severity} · {finding.visibility}</span>
+                          </div>
+                          <p className="mt-1 text-slate-700 dark:text-slate-300">{finding.detail}</p>
+                          <p className="mt-1 text-slate-500">{finding.recommendation}</p>
+                          {finding.retryable && finding.jobId && (
+                            <div className="mt-2 flex justify-end"><ActionButton size="sm" variant="secondary" onClick={() => setRetryJobId(finding.jobId!)} disabled={reconBusy}>Reintentar eliminación</ActionButton></div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {reconReport.deletionJobs.length > 0 && (
+                    <div>
+                      <p className="mb-1 text-xs font-semibold">Historial de eliminaciones ({reconReport.deletionJobs.length})</p>
+                      <div className="max-h-40 overflow-auto rounded border border-slate-200 text-[11px] dark:border-slate-800">
+                        {reconReport.deletionJobs.map((job) => (
+                          <div key={job.id} className="flex flex-wrap justify-between gap-2 border-b border-slate-100 px-2 py-1.5 last:border-b-0 dark:border-slate-800">
+                            <span>{job.entityType} · {job.objectKey} · intentos {job.attempts}</span>
+                            <span className={job.state === "COMPLETED" ? "text-emerald-600" : job.state === "FAILED" ? "text-rose-600" : "text-amber-600"}>{job.state}{job.lastErrorCode ? ` (${job.lastErrorCode})` : ""}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {reconReport.history.length > 0 && (
+                    <div>
+                      <p className="mb-1 text-xs font-semibold">Auditoría reciente ({reconReport.history.length})</p>
+                      <div className="max-h-32 overflow-auto rounded border border-slate-200 text-[11px] dark:border-slate-800">
+                        {reconReport.history.slice(0, 25).map((entry) => (
+                          <div key={entry.id} className="flex justify-between gap-2 border-b border-slate-100 px-2 py-1.5 last:border-b-0 dark:border-slate-800">
+                            <span>{entry.action}</span><span className="text-slate-500">{new Date(entry.createdAt).toLocaleString("es-EC")}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+              <ConfirmDialog open={Boolean(retryJobId)} title="Reintentar eliminación" message={<>Se reintentará la eliminación del objeto asociado al job <strong>{retryJobId}</strong>. Si Storage vuelve a rechazarla, la referencia local se conserva. Si el objeto remoto ya fue eliminado, se completará la limpieza local. La acción queda auditada.</>} confirmLabel="Reintentar eliminación" tone="primary" busy={reconBusy} onClose={() => setRetryJobId(null)} onConfirm={retryReconciliationJob} />
+            </Card>
           )}
 
           <ConfirmDialog open={confirmRunOpen} title="Ejecutar migración a UNYX Storage" message={<>Se migrarán {plan?.summary.pending ?? 0} archivo(s) pendientes según el último inventario. Los archivos locales originales no se eliminarán. El lote quedará identificado para rollback.</>} confirmLabel="Ejecutar migración" tone="primary" busy={migrationBusy} onClose={() => setConfirmRunOpen(false)} onConfirm={executeMigration} />

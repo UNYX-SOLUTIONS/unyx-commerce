@@ -1,14 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { MediaAsset, MediaKind, Prisma } from "@prisma/client";
+import type { MediaAsset, MediaKind, Prisma, StorageObject } from "@prisma/client";
 import { imageSize } from "image-size";
 import type { HeroBlockInput, MediaQueryInput } from "@unyx-commerce/shared-schemas";
 import { prisma } from "../../config/prisma.js";
-import { env } from "../../config/env.js";
-import { deleteObject, putObject } from "../../storage/storage.service.js";
+import { putObject, getEffectiveUploadLimits } from "../../storage/storage.service.js";
+import { deleteStoredResource } from "../../storage/storage.deletion.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { BLOCK_REGISTRY } from "./blocks.js";
 import type { SiteScope } from "./scope.js";
-import type { MediaReference } from "@unyx-commerce/shared-types";
+import type { MediaOptimizationDto, MediaReference } from "@unyx-commerce/shared-types";
 
 interface MimeRule {
   ext: string;
@@ -75,18 +75,18 @@ interface ValidatedUpload {
   checksum: string;
 }
 
-function validateFile(file: Express.Multer.File | undefined): ValidatedUpload {
+function validateFile(file: Express.Multer.File | undefined, maxUploadMb: number): ValidatedUpload {
   if (!file) {
     throw new AppError(400, "FILE_REQUIRED", "Debe adjuntar un archivo");
   }
   if (!file.buffer?.length) {
     throw new AppError(400, "FILE_EMPTY", "El archivo está vacío");
   }
-  if (file.size > env.MAX_UPLOAD_MB * 1024 * 1024) {
+  if (file.size > maxUploadMb * 1024 * 1024) {
     throw new AppError(
       400,
       "FILE_TOO_LARGE",
-      `El archivo supera el máximo permitido de ${env.MAX_UPLOAD_MB} MB`
+      `El archivo supera el máximo permitido de ${maxUploadMb} MB para multimedia`
     );
   }
 
@@ -147,20 +147,122 @@ async function writeStoredFile(
 }
 
 async function removeStoredFile(
-  tenantId: string,
-  siteId: string,
-  fileName: string
-): Promise<void> {
-  await deleteObject({ tenantId, siteId }, "public", `${tenantId}/${siteId}/${fileName}`);
+  scope: SiteScope,
+  fileName: string,
+  actorId?: string | null,
+  entityType: "media_asset_replaced" | "media_asset" = "media_asset_replaced",
+  entityId = fileName
+): Promise<{ cleanupPending: boolean; message?: string }> {
+  try {
+    await deleteStoredResource({
+      scope,
+      entityType,
+      entityId,
+      visibility: "public",
+      objectKey: `${scope.tenantId}/${scope.siteId}/${fileName}`,
+      requestedById: actorId ?? null,
+    });
+    return { cleanupPending: false };
+  } catch (error) {
+    if (error instanceof AppError) {
+      return { cleanupPending: true, message: "No fue posible eliminar el archivo anterior del almacenamiento; la operación quedó registrada para reconciliación." };
+    }
+    return { cleanupPending: true, message: "No fue posible eliminar el archivo anterior del almacenamiento; la operación quedó registrada para reconciliación." };
+  }
 }
 
 export function mediaUrl(asset: Pick<MediaAsset, "tenantId" | "siteId" | "fileName">): string {
   return `/api/uploads/${asset.tenantId}/${asset.siteId}/${asset.fileName}`;
 }
 
+function recordOf(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+function numOf(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : null;
+}
+function strOf(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+export function buildMediaOptimization(asset: MediaAsset, object: StorageObject | null | undefined): MediaOptimizationDto {
+  const provider = object?.provider ?? "local";
+  const meta = recordOf(object?.metadata);
+  const originalSizeBytes = numOf(meta.originalSizeBytes) ?? asset.sizeBytes;
+  const optimizedSizeBytes = numOf(meta.storedSizeBytes) ?? originalSizeBytes;
+  const originalWidth = numOf(meta.originalWidth) ?? asset.width;
+  const originalHeight = numOf(meta.originalHeight) ?? asset.height;
+  const optimizedWidth = numOf(meta.storedWidth) ?? originalWidth;
+  const optimizedHeight = numOf(meta.storedHeight) ?? originalHeight;
+  const originalMimeType = strOf(meta.originalMimeType) ?? asset.mimeType;
+  const deliveredMimeType = strOf(meta.storedMimeType) ?? strOf(meta.mimeType) ?? object?.mimeType ?? asset.mimeType;
+  const rawStatus = (strOf(meta.optimizationStatus) ?? "").toUpperCase();
+  const primaryRepresentation = strOf(meta.primaryRepresentation);
+  const primaryUpper = (primaryRepresentation ?? "").toUpperCase();
+  const originalRetained = typeof meta.originalRetained === "boolean" ? meta.originalRetained : provider === "local";
+  const compressionPercent = numOf(meta.compressionPercent);
+
+  let status: MediaOptimizationDto["status"];
+  let fallbackReason: string | null = null;
+  let fallbackUsed = false;
+  if (object && object.status !== "ACTIVE") {
+    status = object.status === "ERROR" ? "ERROR" : "PENDING";
+    fallbackReason = object.status === "ERROR" ? "El almacenamiento registró un error al procesar el archivo" : "El almacenamiento aún está procesando el archivo";
+  } else if (provider === "local" || !object) {
+    status = "NOT_AVAILABLE";
+    fallbackReason = "El almacenamiento local no genera representación optimizada";
+  } else if (["FAILED", "SKIPPED", "ERROR", "FALLBACK"].includes(rawStatus) || strOf(meta.optimizationError)) {
+    status = "FALLBACK";
+    fallbackUsed = true;
+    fallbackReason = strOf(meta.optimizationError) ?? `La optimización no estuvo disponible (${rawStatus || "sin estado"}); se entrega el original`;
+  } else if (["PENDING", "PROCESSING", "QUEUED"].includes(rawStatus)) {
+    status = "PENDING";
+    fallbackReason = "Optimización en proceso";
+  } else {
+    const isOptimized = optimizedSizeBytes < originalSizeBytes
+      || deliveredMimeType.toLowerCase() !== originalMimeType.toLowerCase()
+      || primaryUpper === "OPTIMIZED"
+      || primaryUpper === "PRIMARY_OPTIMIZED"
+      || rawStatus === "COMPLETED";
+    status = isOptimized ? "OPTIMIZED" : "ORIGINAL_ONLY";
+    if (!isOptimized) fallbackReason = "El archivo se entrega sin transformación";
+  }
+
+  const physicalSizeBytes = provider === "local" || !object
+    ? originalSizeBytes
+    : (numOf(meta.storedPhysicalBytes) && (numOf(meta.storedPhysicalBytes) as number) > 0
+        ? numOf(meta.storedPhysicalBytes) as number
+        : (originalRetained ? originalSizeBytes + optimizedSizeBytes : optimizedSizeBytes));
+  const reductionPercent = originalSizeBytes > 0
+    ? Math.max(0, Math.round((1 - optimizedSizeBytes / originalSizeBytes) * 10000) / 100)
+    : 0;
+  const effectiveReduction = compressionPercent !== null && optimizedSizeBytes === originalSizeBytes ? compressionPercent : reductionPercent;
+
+  return {
+    status,
+    provider,
+    originalSizeBytes,
+    optimizedSizeBytes,
+    originalWidth,
+    originalHeight,
+    optimizedWidth,
+    optimizedHeight,
+    originalMimeType,
+    deliveredMimeType,
+    reductionPercent: effectiveReduction,
+    physicalSizeBytes,
+    physicalSavingsBytes: originalSizeBytes - physicalSizeBytes,
+    originalRetained,
+    fallbackReason,
+    primaryRepresentation,
+    fallbackUsed,
+  };
+}
+
 export function toMediaAssetDto(
   asset: MediaAsset,
-  references?: MediaReference[]
+  references?: MediaReference[],
+  storageObject?: StorageObject | null
 ) {
   return {
     id: asset.id,
@@ -176,8 +278,15 @@ export function toMediaAssetDto(
     checksum: asset.checksum,
     createdAt: asset.createdAt.toISOString(),
     updatedAt: asset.updatedAt.toISOString(),
+    optimization: buildMediaOptimization(asset, storageObject),
     ...(references !== undefined ? { references } : {}),
   };
+}
+
+async function publicStorageObjectFor(scope: Pick<SiteScope, "tenantId" | "siteId">, fileName: string): Promise<StorageObject | null> {
+  return prisma.storageObject.findUnique({
+    where: { tenantId_siteId_visibility_key: { tenantId: scope.tenantId, siteId: scope.siteId, visibility: "public", key: `${scope.tenantId}/${scope.siteId}/${fileName}` } },
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -302,10 +411,15 @@ export async function listMedia(scope: SiteScope, query: MediaQueryInput) {
   });
 
   const referencesMap = await buildMediaReferencesMap(scope);
+  const keys = assets.map((asset) => `${asset.tenantId}/${asset.siteId}/${asset.fileName}`);
+  const objectRows = keys.length
+    ? await prisma.storageObject.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId, visibility: "public", key: { in: keys } } })
+    : [];
+  const objectMap = new Map(objectRows.map((row) => [row.key, row]));
 
   return {
     data: assets.map((asset) =>
-      toMediaAssetDto(asset, referencesMap.get(asset.id) ?? [])
+      toMediaAssetDto(asset, referencesMap.get(asset.id) ?? [], objectMap.get(`${asset.tenantId}/${asset.siteId}/${asset.fileName}`) ?? null)
     ),
   };
 }
@@ -340,16 +454,23 @@ export async function resolveMediaAssetMap(
       siteId: scope.siteId,
     },
   });
+  const keys = assets.map((asset) => `${asset.tenantId}/${asset.siteId}/${asset.fileName}`);
+  const objectRows = keys.length
+    ? await prisma.storageObject.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId, visibility: "public", key: { in: keys } } })
+    : [];
+  const objectMap = new Map(objectRows.map((row) => [row.key, row]));
 
-  return Object.fromEntries(assets.map((asset) => [asset.id, toMediaAssetDto(asset)]));
+  return Object.fromEntries(assets.map((asset) => [asset.id, toMediaAssetDto(asset, undefined, objectMap.get(`${asset.tenantId}/${asset.siteId}/${asset.fileName}`) ?? null)]));
 }
 
 export async function createMedia(
   scope: SiteScope,
   file: Express.Multer.File | undefined,
-  altText: string
+  altText: string,
+  actorId?: string | null
 ) {
-  const validated = validateFile(file);
+  const limits = await getEffectiveUploadLimits(scope);
+  const validated = validateFile(file, limits.mediaMaxUploadMb);
   const stored = await writeStoredFile(scope, file!.buffer, validated.ext, { contentType: file!.mimetype, originalName: file!.originalname });
 
   try {
@@ -368,29 +489,32 @@ export async function createMedia(
         checksum: validated.checksum,
       },
     });
-    return toMediaAssetDto(asset, []);
+    void actorId;
+    return toMediaAssetDto(asset, [], await publicStorageObjectFor(scope, stored.fileName));
   } catch (error) {
-    await removeStoredFile(scope.tenantId, scope.siteId, stored.fileName);
+    await removeStoredFile(scope, stored.fileName, actorId);
     throw error;
   }
 }
 
 export async function updateMediaAlt(scope: SiteScope, mediaId: string, altText: string) {
-  await getScopedAsset(scope, mediaId);
+  const existing = await getScopedAsset(scope, mediaId);
   const asset = await prisma.mediaAsset.update({
     where: { id: mediaId },
     data: { altText },
   });
-  return toMediaAssetDto(asset, undefined);
+  return toMediaAssetDto(asset, undefined, await publicStorageObjectFor(scope, existing.fileName));
 }
 
 export async function replaceMedia(
   scope: SiteScope,
   mediaId: string,
-  file: Express.Multer.File | undefined
+  file: Express.Multer.File | undefined,
+  actorId?: string | null
 ) {
   const existing = await getScopedAsset(scope, mediaId);
-  const validated = validateFile(file);
+  const limits = await getEffectiveUploadLimits(scope);
+  const validated = validateFile(file, limits.mediaMaxUploadMb);
 
   if (validated.kind !== existing.kind) {
     throw new AppError(
@@ -402,8 +526,9 @@ export async function replaceMedia(
 
   const stored = await writeStoredFile(scope, file!.buffer, validated.ext, { contentType: file!.mimetype, originalName: file!.originalname });
 
+  let asset;
   try {
-    const asset = await prisma.mediaAsset.update({
+    asset = await prisma.mediaAsset.update({
       where: { id: existing.id },
       data: {
         fileName: stored.fileName,
@@ -415,16 +540,22 @@ export async function replaceMedia(
         checksum: validated.checksum,
       },
     });
-    await removeStoredFile(existing.tenantId, existing.siteId, existing.fileName);
-    const referencesMap = await buildMediaReferencesMap(scope);
-    return toMediaAssetDto(asset, referencesMap.get(asset.id) ?? []);
   } catch (error) {
-    await removeStoredFile(scope.tenantId, scope.siteId, stored.fileName);
+    await removeStoredFile(scope, stored.fileName, actorId);
     throw error;
   }
+
+  // El reemplazo ya está persistido y apuntando al archivo nuevo. La limpieza del
+  // archivo anterior no debe revertir el reemplazo; si falla queda un job recuperable.
+  const cleanup = await removeStoredFile(scope, existing.fileName, actorId, "media_asset_replaced", existing.id);
+  const referencesMap = await buildMediaReferencesMap(scope);
+  return {
+    ...toMediaAssetDto(asset, referencesMap.get(asset.id) ?? [], await publicStorageObjectFor(scope, stored.fileName)),
+    ...(cleanup.cleanupPending ? { storageCleanupPending: true, storageCleanupMessage: cleanup.message } : {}),
+  };
 }
 
-export async function deleteMedia(scope: SiteScope, mediaId: string) {
+export async function deleteMedia(scope: SiteScope, mediaId: string, actorId?: string | null) {
   const asset = await getScopedAsset(scope, mediaId);
   const referencesMap = await buildMediaReferencesMap(scope);
   const references = referencesMap.get(asset.id) ?? [];
@@ -437,7 +568,14 @@ export async function deleteMedia(scope: SiteScope, mediaId: string) {
     );
   }
 
-  await prisma.mediaAsset.delete({ where: { id: asset.id } });
-  await removeStoredFile(asset.tenantId, asset.siteId, asset.fileName);
-  return { id: asset.id };
+  const result = await deleteStoredResource({
+    scope,
+    entityType: "media_asset",
+    entityId: asset.id,
+    visibility: "public",
+    objectKey: `${asset.tenantId}/${asset.siteId}/${asset.fileName}`,
+    requestedById: actorId ?? null,
+    metadata: { originalName: asset.originalName, fileName: asset.fileName },
+  });
+  return { id: asset.id, deletionJobId: result.jobId };
 }

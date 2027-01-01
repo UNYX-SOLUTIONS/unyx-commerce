@@ -50,5 +50,5 @@ export async function replace(req: Request, res: Response) {
 
 export async function remove(req: Request, res: Response) {
   const scope = await scopeFrom(req);
-  res.json(await mediaService.deleteMedia(scope, getParam(req, "id")));
+  res.json(await mediaService.deleteMedia(scope, getParam(req, "id"), getActor(req).id));
 }

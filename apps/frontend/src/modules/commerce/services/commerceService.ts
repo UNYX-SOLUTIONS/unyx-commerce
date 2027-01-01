@@ -1,4 +1,5 @@
 import { api } from "@/config/api";
+import { uploadFileWithProgress, type UploadRequestContext } from "@/utils/upload";
 export interface CmsScope { tenantId: string; siteId: string }
 const params = (s: CmsScope) => ({ siteId: s.siteId, tenantId: s.tenantId });
 
@@ -83,14 +84,34 @@ export async function listDigitalAssets(scope: CmsScope, productId: string) {
   const { data } = await api.get(`/v1/admin/commerce/products/${productId}/assets`, { params: params(scope) });
   return data.data as NonNullable<ProductDto["digitalAssets"]>;
 }
-export async function uploadDigitalAsset(scope: CmsScope, productId: string, file: File, meta: { maxDownloads?: number; accessPeriodDays?: number }) {
+export async function uploadDigitalAsset(
+  scope: CmsScope,
+  productId: string,
+  file: File,
+  meta: { maxDownloads?: number | null; accessPeriodDays?: number | null },
+  context?: Partial<UploadRequestContext>
+) {
   const form = new FormData();
   form.append("file", file);
-  if (meta.maxDownloads) form.append("maxDownloads", String(meta.maxDownloads));
-  if (meta.accessPeriodDays) form.append("accessPeriodDays", String(meta.accessPeriodDays));
-  const { data } = await api.post(`/v1/admin/commerce/products/${productId}/assets`, form, { params: params(scope) });
-  return data;
+  if (meta.maxDownloads !== undefined && meta.maxDownloads !== null) form.append("maxDownloads", String(meta.maxDownloads));
+  if (meta.accessPeriodDays !== undefined && meta.accessPeriodDays !== null) form.append("accessPeriodDays", String(meta.accessPeriodDays));
+  const controller = new AbortController();
+  const signal = context?.signal ?? controller.signal;
+  if (context?.onProgress) {
+    return uploadFileWithProgress<NonNullable<ProductDto["digitalAssets"]>[number]>({
+      url: `/v1/admin/commerce/products/${productId}/assets`,
+      params: params(scope),
+      form,
+      file,
+      signal,
+      correlationId: context.correlationId,
+      onProgress: context.onProgress,
+    });
+  }
+  const { data } = await api.post(`/v1/admin/commerce/products/${productId}/assets`, form, { params: params(scope), signal, timeout: 900000 });
+  return data as NonNullable<ProductDto["digitalAssets"]>[number];
 }
 export async function deleteDigitalAsset(scope: CmsScope, productId: string, assetId: string) {
-  await api.delete(`/v1/admin/commerce/products/${productId}/assets/${assetId}`, { params: params(scope) });
+  const { data } = await api.delete<{ id: string; deletionJobId?: string }>(`/v1/admin/commerce/products/${productId}/assets/${assetId}`, { params: params(scope) });
+  return data;
 }

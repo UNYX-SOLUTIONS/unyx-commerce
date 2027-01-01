@@ -12,6 +12,7 @@ import ConfirmDialog from "@/components/common/ConfirmDialog";
 import EmptyState from "@/components/common/EmptyState";
 import InputField from "@/components/common/InputField";
 import Modal from "@/components/common/Modal";
+import SlugField from "@/components/common/SlugField";
 import TenantsTable from "@/modules/clientes/components/TenantsTable";
 import { useTenant } from "@/hooks/useTenant";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -42,16 +43,6 @@ const emptyForm: TenantFormInput = {
   timezone: "America/Guayaquil",
   status: "ACTIVE",
 };
-
-function slugify(value: string) {
-  return value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-}
 
 export default function ClientsPage() {
   const { tenants, loading, error, refreshTenants, activateTenantSite } = useTenant();
@@ -285,10 +276,21 @@ export default function ClientsPage() {
       <Modal open={formOpen} onClose={() => { if (!saving) setFormOpen(false); }} title={editing ? `Editar cliente · ${editing.name}` : "Nuevo cliente"} size="3xl">
         <div className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
-            <InputField label="Nombre comercial" required value={form.name} onChange={(event) => { const name = event.target.value; setForm((prev) => ({ ...prev, name, slug: editing ? prev.slug : prev.slug || slugify(name) })); }} placeholder="Paisajes de Pao" />
+            <InputField label="Nombre comercial" required value={form.name} onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))} placeholder="Paisajes de Pao" />
             <InputField label="Razón social" value={form.legalName || ""} onChange={(event) => setForm((prev) => ({ ...prev, legalName: event.target.value }))} placeholder="Razón social tributaria" />
             <InputField label="Identificación tributaria" value={form.taxId || ""} onChange={(event) => setForm((prev) => ({ ...prev, taxId: event.target.value }))} placeholder="RUC / NIT / Cédula" />
-            <InputField label="Slug único" required value={form.slug} onChange={(event) => setForm((prev) => ({ ...prev, slug: slugify(event.target.value) }))} placeholder="paisajes-de-pao" />
+            <SlugField
+              label="Slug único"
+              required
+              name={form.name}
+              value={form.slug}
+              onChange={(slug) => setForm((prev) => ({ ...prev, slug }))}
+              autoFromName={!editing}
+              takenSlugs={tenants.map((item) => item.slug)}
+              excludeSlug={editing?.slug}
+              placeholder="paisajes-de-pao"
+              inputClassName="w-full rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-normal outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-800 dark:bg-slate-900"
+            />
             <InputField label="Correo de contacto" type="email" value={form.contactEmail || ""} onChange={(event) => setForm((prev) => ({ ...prev, contactEmail: event.target.value }))} placeholder="contacto@cliente.com" />
             <InputField label="Teléfono de contacto" value={form.contactPhone || ""} onChange={(event) => setForm((prev) => ({ ...prev, contactPhone: event.target.value }))} placeholder="+593 99 000 0000" />
             <label className="space-y-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -328,8 +330,16 @@ export default function ClientsPage() {
               </label>
               {createSiteNow && (
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <InputField label="Nombre del sitio" required value={siteForm.name} onChange={(event) => { const name = siteForm.name; const value = event.target.value; setSiteForm((prev) => ({ ...prev, name: value, slug: prev.slug || slugify(value) || "" })); void name; }} placeholder="Sitio principal" />
-                  <InputField label="Slug del sitio" required value={siteForm.slug} onChange={(event) => setSiteForm((prev) => ({ ...prev, slug: slugify(event.target.value) }))} placeholder="sitio-principal" />
+                  <InputField label="Nombre del sitio" required value={siteForm.name} onChange={(event) => setSiteForm((prev) => ({ ...prev, name: event.target.value }))} placeholder="Sitio principal" />
+                  <SlugField
+                    label="Slug del sitio"
+                    required
+                    name={siteForm.name}
+                    value={siteForm.slug}
+                    onChange={(slug) => setSiteForm((prev) => ({ ...prev, slug }))}
+                    placeholder="sitio-principal"
+                    inputClassName="w-full rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-normal outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-800 dark:bg-slate-900"
+                  />
                   <InputField label="Dominio principal" value={siteForm.domain} onChange={(event) => setSiteForm((prev) => ({ ...prev, domain: event.target.value.toLowerCase().trim() }))} placeholder="www.cliente.com" />
                   <label className="space-y-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Entorno

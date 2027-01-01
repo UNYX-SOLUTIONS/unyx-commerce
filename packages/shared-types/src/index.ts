@@ -359,6 +359,26 @@ export type CmsBlock =
   | LegalDocumentBlock
   | PageIntroBlock;
 
+export interface MediaOptimizationDto {
+  status: "OPTIMIZED" | "ORIGINAL_ONLY" | "FALLBACK" | "PENDING" | "ERROR" | "NOT_AVAILABLE";
+  provider: string;
+  originalSizeBytes: number;
+  optimizedSizeBytes: number;
+  originalWidth: number | null;
+  originalHeight: number | null;
+  optimizedWidth: number | null;
+  optimizedHeight: number | null;
+  originalMimeType: string;
+  deliveredMimeType: string;
+  reductionPercent: number;
+  physicalSizeBytes: number | null;
+  physicalSavingsBytes: number | null;
+  originalRetained: boolean;
+  fallbackReason: string | null;
+  primaryRepresentation: string | null;
+  fallbackUsed: boolean;
+}
+
 export interface MediaAssetDto {
   id: string;
   fileName: string;
@@ -373,7 +393,10 @@ export interface MediaAssetDto {
   checksum: string;
   createdAt: string;
   updatedAt: string;
+  optimization: MediaOptimizationDto;
   references?: MediaReference[];
+  storageCleanupPending?: boolean;
+  storageCleanupMessage?: string;
 }
 
 export interface MediaReference {

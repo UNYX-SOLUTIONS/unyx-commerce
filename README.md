@@ -11,7 +11,9 @@ Workspace.
 
 ## Documentación
 
-- [Documento maestro funcional v0.18](docs/UNYX_Commerce_Documento_Maestro_v0.18.md)
+- [Documento maestro funcional v0.19](docs/UNYX_Commerce_Documento_Maestro_v0.19.md)
+- [Fase 9B.2: estabilización funcional, integración Storage y UX](docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md)
+- [Validación Fase 9B.2](docs/VALIDACION_FASE9B_2.md)
 - [Fase 9B.1: automatización definitiva del despliegue](docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md)
 - [Fase 9A.2: correcciones derivadas del despliegue real](docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md)
 - [Gestión de clientes y aprovisionamiento multitenant (Fase 9B)](docs/GESTION_CLIENTES_MULTITENANT.md)
@@ -136,7 +138,7 @@ git pull
 bash deploy.sh
 ```
 
-`deploy.sh` es el punto único de entrada para actualizar UNYX Commerce: valida, respalda y verifica, preserva imágenes y Compose anteriores, construye secuencialmente, aplica solo migraciones Prisma pendientes, actualiza backend/worker/frontend y verifica 4 contenedores healthy, healthchecks internos y HTTPS. Usa `.env.staging` por defecto (`--env`/`--env-file` para otro entorno), no ejecuta `git pull`, seed ni bootstrap, y para producción exige `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`. Comandos auxiliares: `bash deploy.sh --check`, `bash deploy.sh --status`, `bash deploy.sh --help`. Detalle en [Fase 9B.1](docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md).
+`deploy.sh` es el punto único de entrada para actualizar UNYX Commerce: valida, respalda y verifica, preserva imágenes y Compose anteriores, construye secuencialmente, aplica solo migraciones Prisma pendientes, actualiza backend/worker/frontend y verifica 4 contenedores healthy, healthchecks internos y HTTPS. Usa `.env.staging` por defecto (`--env`/`--env-file` para otro entorno), no ejecuta `git pull`, seed ni bootstrap, y para producción exige `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`. Comandos auxiliares: `bash deploy.sh --check`, `bash deploy.sh --status`, `bash deploy.sh --help`. Detalle en [Fase 9B.1](docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md) y [Fase 9B.2](docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md). La Fase 9B.2 aplica automáticamente la migración de límites/eliminación segura y las variables nuevas tienen defaults compatibles (`MEDIA_MAX_UPLOAD_MB=15`, `DIGITAL_MAX_UPLOAD_MB=100`, `VITE_UPLOAD_TIMEOUT_MS=900000`).
 
 ## Scripts
 

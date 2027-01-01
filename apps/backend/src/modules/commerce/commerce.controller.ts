@@ -1,11 +1,25 @@
 import { createHash } from "node:crypto";
+import { readFile, unlink } from "node:fs/promises";
+import path from "node:path";
 import { type Request, type Response } from "express";
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { resolveSiteScope } from "../cms/scope.js";
 import { getActor, getParam } from "../cms/cms.utils.js";
 import * as service from "./commerce.service.js";
-import { categoryInputSchema, productInputSchema, productQuerySchema } from "./commerce.schemas.js";
+import { categoryInputSchema, digitalPolicySchema, productInputSchema, productQuerySchema } from "./commerce.schemas.js";
+import { detectContentType } from "../../storage/contentType.js";
+import { getEffectiveUploadLimits } from "../../storage/storage.service.js";
+
+function parsePolicyField(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const raw = String(value).trim();
+  if (raw === "") return null;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) throw new AppError(400, "INVALID_DIGITAL_POLICY", "La política digital debe contener números enteros no negativos");
+  return parsed;
+}
 
 async function adminScope(req: Request) {
   return resolveSiteScope(getActor(req), { siteId: req.query.siteId, tenantId: req.query.tenantId });
@@ -79,19 +93,49 @@ export async function uploadDigitalAsset(req: Request, res: Response) {
   const actor = getActor(req);
   const scope = await adminScope(req);
   if (!req.file) throw new AppError(400, "FILE_REQUIRED", "Debe seleccionar un archivo");
-  const maxDownloads = req.body?.maxDownloads ? Number(req.body.maxDownloads) : undefined;
-  const accessPeriodDays = req.body?.accessPeriodDays ? Number(req.body.accessPeriodDays) : undefined;
-  res.status(201).json(await service.uploadDigitalAsset(scope, getParam(req, "id"), actor.id, req.file, { maxDownloads: Number.isFinite(maxDownloads) ? maxDownloads : null, accessPeriodDays: Number.isFinite(accessPeriodDays) ? accessPeriodDays : null }));
+  const maxDownloads = parsePolicyField(req.body?.maxDownloads);
+  const accessPeriodDays = parsePolicyField(req.body?.accessPeriodDays);
+  const policy = digitalPolicySchema.safeParse({
+    ...(maxDownloads !== undefined ? { maxDownloads } : {}),
+    ...(accessPeriodDays !== undefined ? { accessPeriodDays } : {}),
+  });
+  if (!policy.success) {
+    throw new AppError(400, "INVALID_DIGITAL_POLICY", `Política digital inválida: ${policy.error.issues.map((issue) => issue.message).join("; ")}`);
+  }
+  const tempPath = req.file.path;
+  try {
+    const limits = await getEffectiveUploadLimits(scope);
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    const maxMb = ext === ".pdf" ? limits.digitalPdfMaxUploadMb : limits.digitalOtherMaxUploadMb;
+    if (req.file.size > maxMb * 1024 * 1024) {
+      throw new AppError(400, "DIGITAL_FILE_TOO_LARGE", ext === ".pdf"
+        ? `El archivo PDF supera el tamaño máximo permitido de ${maxMb} MB`
+        : `El archivo digital supera el tamaño máximo permitido de ${maxMb} MB para este formato`);
+    }
+    if (!req.file.buffer && tempPath) {
+      req.file.buffer = await readFile(tempPath);
+    }
+    res.status(201).json(await service.uploadDigitalAsset(scope, getParam(req, "id"), actor.id, req.file, {
+      maxDownloads: policy.data.maxDownloads,
+      accessPeriodDays: policy.data.accessPeriodDays,
+    }));
+  } finally {
+    if (tempPath) await unlink(tempPath).catch(() => undefined);
+  }
 }
 export async function downloadDigitalAsset(req: Request, res: Response) {
   const { asset, buffer } = await service.readDigitalAsset(await adminScope(req), getParam(req, "id"), getParam(req, "assetId"));
+  const contentType = detectContentType(buffer, asset.originalName);
   res.setHeader("Content-Disposition", `attachment; filename="${asset.originalName.replace(/["\r\n]/g, "")}"`);
-  res.setHeader("Content-Type", asset.mimeType);
+  res.setHeader("Content-Type", contentType);
+  res.setHeader("Content-Length", String(buffer.length));
   res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Download-Kind", "admin");
   res.send(buffer);
 }
 export async function deleteDigitalAsset(req: Request, res: Response) {
-  res.json(await service.deleteDigitalAsset(await adminScope(req), getParam(req, "id"), getParam(req, "assetId")));
+  res.json(await service.deleteDigitalAsset(await adminScope(req), getParam(req, "id"), getParam(req, "assetId"), getActor(req).id));
 }
 
 export async function storefrontCatalog(req: Request, res: Response) {

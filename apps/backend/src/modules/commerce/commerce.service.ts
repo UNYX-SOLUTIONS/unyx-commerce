@@ -6,7 +6,9 @@ import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { env } from "../../config/env.js";
 import { isDevTestBlocked } from "../../config/environment.js";
-import { deleteObject, getObject, putObject } from "../../storage/storage.service.js";
+import { deleteStoredResource } from "../../storage/storage.deletion.js";
+import { getEffectiveUploadLimits, getObject, putObject } from "../../storage/storage.service.js";
+import { digitalPolicySchema } from "./commerce.schemas.js";
 import { assertSiteModuleEnabled, getSiteModules } from "../provisioning/siteModules.js";
 import type { SiteScope } from "../cms/scope.js";
 import { evaluateProductOffer } from "./commerce.pricing.js";
@@ -273,12 +275,19 @@ const DIGITAL_EXT_MIME: Record<string, string[]> = {
   ".txt": ["text/plain"],
 };
 const ZIP_BASED = new Set([".zip", ".docx", ".xlsx", ".pptx", ".epub"]);
-export function validateDigitalFile(file: Express.Multer.File) {
+export function validateDigitalFile(file: Express.Multer.File, limits?: { digitalPdfMaxUploadMb: number; digitalOtherMaxUploadMb: number }) {
   if (!file || !file.buffer || file.buffer.length === 0) throw new AppError(400, "INVALID_DIGITAL_FILE", "El archivo está vacío");
-  if (file.size > env.MAX_UPLOAD_MB * 1024 * 1024) throw new AppError(400, "DIGITAL_FILE_TOO_LARGE", "El archivo supera el tamaño máximo permitido");
   const ext = path.extname(file.originalname).toLowerCase();
   const allowedMimes = DIGITAL_EXT_MIME[ext];
-  if (!allowedMimes || !allowedMimes.includes(file.mimetype)) throw new AppError(400, "UNSUPPORTED_DIGITAL_FILE", "Extensión y tipo MIME no permitidos o no coinciden");
+  if (!allowedMimes || !allowedMimes.includes(file.mimetype)) throw new AppError(400, "UNSUPPORTED_DIGITAL_FILE", "Extensión y tipo MIME no permitidos o no coinciden. Formatos admitidos: PDF, ZIP, DOCX, XLSX, PPTX, EPUB y TXT");
+  const pdfLimitMb = limits?.digitalPdfMaxUploadMb ?? env.DIGITAL_MAX_UPLOAD_MB;
+  const otherLimitMb = limits?.digitalOtherMaxUploadMb ?? Math.min(env.MAX_UPLOAD_MB, env.DIGITAL_MAX_UPLOAD_MB);
+  const maxMb = ext === ".pdf" ? pdfLimitMb : otherLimitMb;
+  if (file.size > maxMb * 1024 * 1024) {
+    throw new AppError(400, "DIGITAL_FILE_TOO_LARGE", ext === ".pdf"
+      ? `El archivo PDF supera el tamaño máximo permitido de ${maxMb} MB`
+      : `El archivo digital supera el tamaño máximo permitido de ${maxMb} MB para este formato`);
+  }
   const b = file.buffer;
   const isPdf = b.subarray(0, 5).toString("latin1") === "%PDF-";
   const isZip = b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
@@ -293,29 +302,67 @@ export async function listDigitalAssets(scope: SiteScope, productId: string) {
   const assets = await prisma.digitalAsset.findMany({ where: { productId, tenantId: scope.tenantId, siteId: scope.siteId }, orderBy: { version: "desc" } });
   return assets.map((a) => ({ id: a.id, originalName: a.originalName, mimeType: a.mimeType, sizeBytes: a.sizeBytes, version: a.version, active: a.active, maxDownloads: a.maxDownloads, accessPeriodDays: a.accessPeriodDays, createdAt: a.createdAt.toISOString() }));
 }
+function serializeDigitalAsset(a: { id: string; originalName: string; mimeType: string; sizeBytes: number; version: number; active: boolean; maxDownloads: number | null; accessPeriodDays: number | null; createdAt: Date }) {
+  return { id: a.id, originalName: a.originalName, mimeType: a.mimeType, sizeBytes: a.sizeBytes, version: a.version, active: a.active, maxDownloads: a.maxDownloads, accessPeriodDays: a.accessPeriodDays, createdAt: a.createdAt.toISOString() };
+}
+
 export async function uploadDigitalAsset(scope: SiteScope, productId: string, actorId: string, file: Express.Multer.File, meta: { maxDownloads?: number | null; accessPeriodDays?: number | null }) {
   await assertSiteModuleEnabled(scope, "DIGITAL_PRODUCTS");
   const product = await prisma.product.findFirst({ where: { id: productId, tenantId: scope.tenantId, siteId: scope.siteId } });
   if (!product) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
-  const ext = validateDigitalFile(file);
+  const limits = await getEffectiveUploadLimits(scope);
+  const ext = validateDigitalFile(file, limits);
+  const parsedMeta = digitalPolicySchema.safeParse({
+    ...(meta.maxDownloads !== undefined ? { maxDownloads: meta.maxDownloads } : {}),
+    ...(meta.accessPeriodDays !== undefined ? { accessPeriodDays: meta.accessPeriodDays } : {}),
+  });
+  if (!parsedMeta.success) throw new AppError(400, "INVALID_DIGITAL_POLICY", "La política de descargas/acceso es inválida");
+  const checksum = createHash("sha256").update(file.buffer).digest("hex");
+  const originalName = path.basename(file.originalname).slice(0, 200);
+
+  // Idempotencia práctica ante reintentos/cargas repetidas: no crear versiones duplicadas
+  // si la versión activa ya tiene exactamente el mismo contenido.
+  const activeSame = await prisma.digitalAsset.findFirst({ where: { productId, tenantId: scope.tenantId, siteId: scope.siteId, active: true, checksum } });
+  if (activeSame) {
+    return serializeDigitalAsset(activeSame);
+  }
+
   const fileName = `${randomUUID()}${ext}`;
   const privateKey = `${scope.tenantId}/${scope.siteId}/${productId}/${fileName}`;
   await putObject(scope, "private", privateKey, file.buffer, {
     contentType: file.mimetype,
-    originalName: path.basename(file.originalname).slice(0, 200),
+    originalName,
     category: "general_document",
     externalEntityType: "digital_asset",
     externalEntityId: privateKey,
     metadata: { productId },
   });
-  const checksum = createHash("sha256").update(file.buffer).digest("hex");
   const latest = await prisma.digitalAsset.findFirst({ where: { productId, tenantId: scope.tenantId, siteId: scope.siteId }, orderBy: { version: "desc" }, select: { version: true } });
-  await prisma.$transaction([
-    prisma.digitalAsset.updateMany({ where: { productId, tenantId: scope.tenantId, siteId: scope.siteId, active: true }, data: { active: false } }),
-    prisma.digitalAsset.create({ data: { tenantId: scope.tenantId, siteId: scope.siteId, productId, fileName, originalName: path.basename(file.originalname).slice(0, 200), mimeType: file.mimetype, sizeBytes: file.size, checksum, version: (latest?.version ?? 0) + 1, maxDownloads: meta.maxDownloads ?? null, accessPeriodDays: meta.accessPeriodDays ?? null, createdById: actorId } }),
-  ]);
-  const created = await prisma.digitalAsset.findFirstOrThrow({ where: { productId, tenantId: scope.tenantId, siteId: scope.siteId, fileName } });
-  return { id: created.id, originalName: created.originalName, mimeType: created.mimeType, sizeBytes: created.sizeBytes, version: created.version, active: created.active, maxDownloads: created.maxDownloads, accessPeriodDays: created.accessPeriodDays, createdAt: created.createdAt.toISOString() };
+  let created;
+  try {
+    const [, asset] = await prisma.$transaction([
+      prisma.digitalAsset.updateMany({ where: { productId, tenantId: scope.tenantId, siteId: scope.siteId, active: true }, data: { active: false } }),
+      prisma.digitalAsset.create({ data: { tenantId: scope.tenantId, siteId: scope.siteId, productId, fileName, originalName, mimeType: file.mimetype, sizeBytes: file.size, checksum, version: (latest?.version ?? 0) + 1, maxDownloads: parsedMeta.data.maxDownloads ?? null, accessPeriodDays: parsedMeta.data.accessPeriodDays ?? null, createdById: actorId } }),
+    ]);
+    created = asset;
+  } catch (error) {
+    // Fallo de persistencia posterior a una carga remota exitosa: compensa de forma recuperable.
+    try {
+      await deleteStoredResource({
+        scope,
+        entityType: "digital_asset_version",
+        entityId: fileName,
+        visibility: "private",
+        objectKey: privateKey,
+        requestedById: actorId,
+        metadata: { productId, reason: "upload_persistence_failed" },
+      });
+    } catch {
+      // Si la compensación remota falla, el intento queda registrado para reconciliación.
+    }
+    throw new AppError(500, "UPLOAD_PERSISTENCE_FAILED", "El archivo se cargó en el almacenamiento pero no fue posible registrarlo; se programó su limpieza para reconciliación");
+  }
+  return serializeDigitalAsset(created);
 }
 export async function readDigitalAsset(scope: SiteScope, productId: string, assetId: string) {
   await assertSiteModuleEnabled(scope, "DIGITAL_PRODUCTS");
@@ -326,15 +373,24 @@ export async function readDigitalAsset(scope: SiteScope, productId: string, asse
   if (checksum !== asset.checksum) throw new AppError(409, "ASSET_CORRUPTED", "La integridad del archivo no coincide con su checksum");
   return { asset, buffer };
 }
-export async function deleteDigitalAsset(scope: SiteScope, productId: string, assetId: string) {
+export async function deleteDigitalAsset(scope: SiteScope, productId: string, assetId: string, actorId?: string | null) {
   const asset = await prisma.digitalAsset.findFirst({ where: { id: assetId, productId, tenantId: scope.tenantId, siteId: scope.siteId } });
   if (!asset) throw new AppError(404, "ASSET_NOT_FOUND", "Archivo digital no encontrado");
   if (asset.active) throw new AppError(409, "ACTIVE_ASSET_PROTECTED", "No se puede eliminar la versión activa de un archivo digital; carga una nueva versión primero");
   const product = await prisma.product.findFirst({ where: { id: productId, tenantId: scope.tenantId, siteId: scope.siteId } });
   if (product?.status === "PUBLISHED") throw new AppError(409, "ASSET_PUBLISHED_PROTECTED", "No se pueden eliminar versiones históricas de un producto publicado");
-  await prisma.digitalAsset.delete({ where: { id: assetId } });
-  await deleteObject(scope, "private", `${scope.tenantId}/${scope.siteId}/${productId}/${asset.fileName}`).catch(() => undefined);
-  return { id: assetId };
+  const grants = await prisma.downloadGrant.count({ where: { tenantId: scope.tenantId, siteId: scope.siteId, digitalAssetId: asset.id, assetVersion: asset.version } });
+  if (grants > 0) throw new AppError(409, "ASSET_HAS_ACTIVE_GRANTS", "El archivo tiene permisos de descarga emitidos; revócalos o conserva la versión para no romper accesos adquiridos");
+  const result = await deleteStoredResource({
+    scope,
+    entityType: "digital_asset",
+    entityId: asset.id,
+    visibility: "private",
+    objectKey: `${scope.tenantId}/${scope.siteId}/${productId}/${asset.fileName}`,
+    requestedById: actorId ?? null,
+    metadata: { productId, version: asset.version, originalName: asset.originalName },
+  });
+  return { id: assetId, deletionJobId: result.jobId };
 }
 function publicProduct(p: Product): Record<string, unknown> & { slug: string; name: string; sortOrder: number; featured: boolean; visible: boolean; priceCents: number | null; categoryIds: string[]; primaryImageId: string | null; images: unknown[]; relatedProductIds: string[] } {
   const snap = (p.publishedData && typeof p.publishedData === "object" ? p.publishedData : {}) as Record<string, unknown>;

@@ -111,6 +111,13 @@ Los scripts `infrastructure/scripts/update-git.sh` y `infrastructure/scripts/dep
 
 Compatibilidad de migraciones: Prisma no genera migraciones `down` automáticas. Revisar migraciones nuevas antes de actualizar (`prisma migrate status`, diff de `prisma/migrations`); si una migración elimina/transforma datos, programar respaldo y ventana. Revertir una imagen **no revierte** una migración.
 
+### Fase 9B.2 — variables nuevas y compatibilidad
+
+- Opcionales con default: `MEDIA_MAX_UPLOAD_MB` (15), `DIGITAL_MAX_UPLOAD_MB` (100, PDF), `VITE_UPLOAD_TIMEOUT_MS` (900000). Se pueden fijar en `.env` o límites por sitio en **Almacenamiento**; un `.env.staging` existente no necesita cambios.
+- La migración `20270101230000_phase9b2_storage_consistency_upload_limits` se aplica sola en la etapa 07 de `deploy.sh`; no requiere pasos manuales, seed ni `db push`.
+- Timeout backend→UNYX: `UNYX_STORAGE_TIMEOUT_MS` sigue aplicando a metadatos; las subidas/descargas grandes usan timeout calculado por tamaño, por lo que el valor existente `15000` no bloquea PDFs grandes.
+- Documentación detallada: `docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md` y validación posterior en `docs/VALIDACION_FASE9B_2.md`.
+
 ## 6. Rollback
 
 ### Rollback de aplicación (no revierte migraciones)

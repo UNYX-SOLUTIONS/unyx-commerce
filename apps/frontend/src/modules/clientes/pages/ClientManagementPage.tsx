@@ -34,6 +34,7 @@ import InfoBadge from "@/components/common/InfoBadge";
 import InputField from "@/components/common/InputField";
 import LoadingSpinner from "@/components/common/LoadingSpinner";
 import Modal from "@/components/common/Modal";
+import SlugField from "@/components/common/SlugField";
 import StatusBadge from "@/components/common/StatusBadge";
 import { useTenant } from "@/hooks/useTenant";
 import { useToast } from "@/hooks/useToast";
@@ -82,9 +83,6 @@ const MODULE_DESCRIPTIONS: Record<PlatformModuleKey, string> = {
 };
 const ENVIRONMENTS = ["DEVELOPMENT", "STAGING", "PRODUCTION"] as const;
 
-function slugify(value: string) {
-  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
-}
 function parseOrigins(value: string) {
   return value.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean);
 }
@@ -494,8 +492,17 @@ export default function ClientManagementPage() {
       <Modal open={siteModal.open} onClose={() => { if (!saving) setSiteModal({ open: false, site: null, focusModules: false }); }} title={siteModal.site ? `Editar sitio · ${siteModal.site.name}` : "Nuevo sitio web"} size="3xl">
         <div className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
-            <InputField label="Nombre del sitio" required value={siteForm.name} onChange={(event) => { const value = event.target.value; setSiteForm((prev) => ({ ...prev, name: value, slug: siteModal.site ? prev.slug : prev.slug || slugify(value) })); }} />
-            <InputField label="Slug único" required value={siteForm.slug} onChange={(event) => setSiteForm((prev) => ({ ...prev, slug: slugify(event.target.value) }))} />
+            <InputField label="Nombre del sitio" required value={siteForm.name} onChange={(event) => setSiteForm((prev) => ({ ...prev, name: event.target.value }))} />
+            <SlugField
+              label="Slug único"
+              required
+              name={siteForm.name}
+              value={siteForm.slug}
+              onChange={(slug) => setSiteForm((prev) => ({ ...prev, slug }))}
+              autoFromName={!siteModal.site}
+              takenSlugs={tenant.sites.map((item) => item.slug).filter((slug): slug is string => Boolean(slug))}
+              excludeSlug={siteModal.site?.slug ?? undefined}
+            />
             <InputField label="Dominio principal" value={siteForm.domain || ""} onChange={(event) => setSiteForm((prev) => ({ ...prev, domain: event.target.value.toLowerCase().trim() }))} placeholder="www.cliente.com" />
             <label className="space-y-2 text-sm font-semibold">Entorno
               <select value={siteForm.environment} onChange={(event) => setSiteForm((prev) => ({ ...prev, environment: event.target.value as "DEVELOPMENT" | "STAGING" | "PRODUCTION" }))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal dark:border-slate-800 dark:bg-slate-900">

@@ -148,9 +148,26 @@ export async function putObject(
   }
 }
 
-export async function getObject(scope: StorageScopeIds, visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<Buffer> {
+export interface StoredObjectFetch {
+  buffer: Buffer;
+  object: {
+    id: string;
+    provider: string;
+    remoteId: string | null;
+    key: string;
+    mimeType: string;
+    sizeBytes: number;
+    checksum: string;
+    metadata: unknown;
+  } | null;
+  providerName: StorageProviderName | "local";
+  representation: string;
+}
+
+export async function fetchObjectWithRecord(scope: StorageScopeIds, visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<StoredObjectFetch> {
   const normalizedKey = normalizeStorageKey(key);
   const object = await prisma.storageObject.findUnique({ where: { tenantId_siteId_visibility_key: { tenantId: scope.tenantId, siteId: scope.siteId, visibility, key: normalizedKey } } });
+  const requestedRepresentation = options?.representation ?? (visibility === "private" ? "original" : "primary");
   if (object && object.status === "ACTIVE") {
     const config = await getStorageConfiguration(scope);
     const providerName = assertProviderName(object.provider);
@@ -158,30 +175,88 @@ export async function getObject(scope: StorageScopeIds, visibility: StorageVisib
     if (providerName === "unyx" && !object.remoteId) throw new AppError(409, "UNYX_STORAGE_REMOTE_ID_REQUIRED", "El objeto no tiene identificador remoto de UNYX Storage");
     const buffer = await provider.get(visibility, normalizedKey, {
       remoteId: object.remoteId,
-      representation: options?.representation ?? (visibility === "private" ? "original" : "primary"),
+      representation: requestedRepresentation,
       expectedSha256: visibility === "private" ? object.checksum : undefined,
     });
     if (visibility === "private" && object.provider !== "unyx") {
       const actual = createHash("sha256").update(buffer).digest("hex");
       if (actual !== object.checksum) throw new AppError(409, "ASSET_CORRUPTED", "La integridad del archivo no coincide con su checksum");
     }
-    return buffer;
+    return { buffer, object, providerName, representation: requestedRepresentation };
   }
   // Compatibilidad con archivos existentes aún no migrados en almacenamiento local.
   try {
-    return await localProvider().get(visibility, normalizedKey);
+    const buffer = await localProvider().get(visibility, normalizedKey);
+    return { buffer, object: null, providerName: "local", representation: "original" };
   } catch (error) {
     if (!(error instanceof AppError) || error.status !== 404) throw error;
   }
   const { provider, providerName } = await resolveProviderFor(scope, visibility);
   try {
-    return await provider.get(visibility, normalizedKey, options);
+    const buffer = await provider.get(visibility, normalizedKey, options);
+    return { buffer, object: null, providerName, representation: requestedRepresentation };
   } catch (error) {
     if (providerName === "unyx" && error instanceof AppError && error.code === "UNYX_STORAGE_REMOTE_ID_REQUIRED") {
       throw new AppError(409, "STORAGE_OBJECT_NOT_MIGRATED", "El archivo existe localmente pero aún no ha sido migrado a UNYX Storage; usa el archivo local o ejecuta la migración");
     }
     throw error;
   }
+}
+
+export async function getObject(scope: StorageScopeIds, visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<Buffer> {
+  const fetched = await fetchObjectWithRecord(scope, visibility, key, options);
+  return fetched.buffer;
+}
+
+export interface SiteUploadLimits {
+  mediaMaxUploadMb: number;
+  digitalMaxUploadMb: number;
+  digitalPdfMaxUploadMb: number;
+  digitalOtherMaxUploadMb: number;
+  globalMediaMaxUploadMb: number;
+  globalDigitalMaxUploadMb: number;
+  siteMediaMaxUploadMb: number | null;
+  siteDigitalMaxUploadMb: number | null;
+}
+
+export async function getEffectiveUploadLimits(scope: StorageScopeIds): Promise<SiteUploadLimits> {
+  const config = await getStorageConfiguration(scope);
+  const globalMedia = env.MEDIA_MAX_UPLOAD_MB;
+  const globalDigital = env.DIGITAL_MAX_UPLOAD_MB;
+  const siteMedia = config?.mediaMaxUploadMb ? Math.min(config.mediaMaxUploadMb, globalMedia) : null;
+  const siteDigital = config?.digitalMaxUploadMb ? Math.min(config.digitalMaxUploadMb, globalDigital) : null;
+  const mediaMaxUploadMb = siteMedia ?? globalMedia;
+  const digitalMaxUploadMb = siteDigital ?? globalDigital;
+  return {
+    mediaMaxUploadMb,
+    digitalMaxUploadMb,
+    digitalPdfMaxUploadMb: digitalMaxUploadMb,
+    digitalOtherMaxUploadMb: Math.min(env.MAX_UPLOAD_MB, digitalMaxUploadMb),
+    globalMediaMaxUploadMb: globalMedia,
+    globalDigitalMaxUploadMb: globalDigital,
+    siteMediaMaxUploadMb: config?.mediaMaxUploadMb ?? null,
+    siteDigitalMaxUploadMb: config?.digitalMaxUploadMb ?? null,
+  };
+}
+
+export async function inspectStoredObject(scope: StorageScopeIds, visibility: StorageVisibility, key: string, remoteId?: string | null): Promise<{ provider: StorageProviderName; exists: boolean; error?: string }> {
+  const normalizedKey = normalizeStorageKey(key);
+  const object = await prisma.storageObject.findUnique({ where: { tenantId_siteId_visibility_key: { tenantId: scope.tenantId, siteId: scope.siteId, visibility, key: normalizedKey } } });
+  const config = await getStorageConfiguration(scope);
+  const providerName = object ? assertProviderName(object.provider) : effectiveProviderNames(config)[visibility];
+  const provider = createProvider(providerName, config);
+  const effectiveRemoteId = remoteId ?? object?.remoteId ?? null;
+  if (!provider.inspectRemote) return { provider: providerName, exists: true };
+  try {
+    const info = await provider.inspectRemote(visibility, normalizedKey, { remoteId: effectiveRemoteId });
+    return { provider: providerName, exists: info.exists };
+  } catch (error) {
+    return { provider: providerName, exists: false, error: error instanceof AppError ? error.message : "No fue posible consultar el objeto remoto" };
+  }
+}
+
+export function providerForObjectName(objectProvider: string | null | undefined): StorageProviderName {
+  return assertProviderName(objectProvider ?? "local");
 }
 
 export async function deleteObject(scope: StorageScopeIds, visibility: StorageVisibility, key: string): Promise<void> {
@@ -228,6 +303,7 @@ export interface StorageOverview {
     unyxOriginalPreservedForPublicImages: boolean;
     unyxContractReference: string;
   };
+  uploadLimits: SiteUploadLimits;
 }
 
 async function healthFor(provider: StorageProvider): Promise<StorageHealth> {
@@ -261,6 +337,7 @@ export async function getStorageOverview(scope: SiteScope): Promise<StorageOverv
     prisma.storageObject.groupBy({ by: ["migrationBatchId"], where: { tenantId: scope.tenantId, siteId: scope.siteId, migrationBatchId: { not: null } }, _count: { _all: true }, _min: { createdAt: true } }),
   ]);
   const credentialSource: StorageOverview["credentialsSource"] = config?.credentialsCiphertext && Object.keys(credentials).length > 0 ? "site-encrypted" : (names.public === "unyx" && env.UNYX_STORAGE_API_KEY) || names.public === "s3" ? "env" : "none";
+  const uploadLimits = await getEffectiveUploadLimits(scope);
   return {
     siteId: scope.siteId,
     provider: names.public,
@@ -296,6 +373,7 @@ export async function getStorageOverview(scope: SiteScope): Promise<StorageOverv
       unyxOriginalPreservedForPublicImages: true,
       unyxContractReference: "unyx-storage docs/API.md S08; categoría catalog (KEEP_ORIGINAL) para imágenes públicas; PDF general_document (ORIGINAL_ONLY)",
     },
+    uploadLimits,
   };
 }
 
@@ -304,6 +382,8 @@ export interface SaveStorageConfigInput {
   privateProvider?: string | null;
   projectId?: string | null;
   projectName?: string | null;
+  mediaMaxUploadMb?: number | null;
+  digitalMaxUploadMb?: number | null;
   credentials?: { apiKey?: string; endpoint?: string; region?: string; bucket?: string; accessKey?: string; secretKey?: string; forcePathStyle?: boolean; prefix?: string } | null;
 }
 
@@ -314,6 +394,12 @@ export async function saveStorageConfiguration(scope: SiteScope, actorId: string
   const existingCredentials = existing ? credentialsFor(existing) : {};
   const projectId = input.projectId?.trim() || null;
   const projectName = input.projectName?.trim() || null;
+  if (input.mediaMaxUploadMb != null && (input.mediaMaxUploadMb < 1 || input.mediaMaxUploadMb > env.MEDIA_MAX_UPLOAD_MB)) {
+    throw new AppError(400, "INVALID_UPLOAD_LIMIT", `El límite de multimedia del sitio debe estar entre 1 y ${env.MEDIA_MAX_UPLOAD_MB} MB`);
+  }
+  if (input.digitalMaxUploadMb != null && (input.digitalMaxUploadMb < 1 || input.digitalMaxUploadMb > env.DIGITAL_MAX_UPLOAD_MB)) {
+    throw new AppError(400, "INVALID_UPLOAD_LIMIT", `El límite digital PDF del sitio debe estar entre 1 y ${env.DIGITAL_MAX_UPLOAD_MB} MB`);
+  }
   if ((provider === "unyx" || privateProvider === "unyx") && !/^https?:\/\//i.test(env.UNYX_STORAGE_API_URL)) {
     throw new AppError(400, "UNYX_STORAGE_URL_REQUIRED", "Configura UNYX_STORAGE_API_URL en el backend antes de usar UNYX Storage");
   }
@@ -352,6 +438,8 @@ export async function saveStorageConfiguration(scope: SiteScope, actorId: string
       privateProvider,
       projectId,
       projectName,
+      mediaMaxUploadMb: input.mediaMaxUploadMb === undefined ? (existing?.mediaMaxUploadMb ?? null) : input.mediaMaxUploadMb,
+      digitalMaxUploadMb: input.digitalMaxUploadMb === undefined ? (existing?.digitalMaxUploadMb ?? null) : input.digitalMaxUploadMb,
       credentialsCiphertext: encrypted,
       lastCheckedAt: null,
       lastCheckStatus: null,
@@ -365,6 +453,8 @@ export async function saveStorageConfiguration(scope: SiteScope, actorId: string
       privateProvider,
       projectId,
       projectName,
+      mediaMaxUploadMb: input.mediaMaxUploadMb ?? null,
+      digitalMaxUploadMb: input.digitalMaxUploadMb ?? null,
       credentialsCiphertext: encrypted,
       updatedById: actorId,
     },

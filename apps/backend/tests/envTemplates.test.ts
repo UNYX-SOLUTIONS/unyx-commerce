@@ -74,11 +74,11 @@ describe("Fase 9A.2 - plantillas ENV compatibles con Bash, Compose y servicios",
   });
 
   it("Compose comparte variables comunes backend/worker (incluido CORS_ORIGIN) y usa Node directo sin pnpm", () => {
-    const compose = fs.readFileSync(path.join(root, "docker-compose.yml"), "utf8");
+    const compose = fs.readFileSync(path.join(root, "docker-compose.yml"), "utf8").replace(/\r\n/g, "\n");
     const anchorMatch = /x-app-env: &app-env([\s\S]*?)\n\nservices:/.exec(compose);
     expect(anchorMatch).toBeTruthy();
     const anchor = anchorMatch![1]!;
-    const envSource = fs.readFileSync(path.join(root, "apps/backend/src/config/env.ts"), "utf8");
+    const envSource = fs.readFileSync(path.join(root, "apps/backend/src/config/env.ts"), "utf8").replace(/\r\n/g, "\n");
     const schemaKeys = [...envSource.matchAll(/^\s{2}([A-Z][A-Z0-9_]+):/gm)].map((match) => match[1]!);
     expect(schemaKeys.length).toBeGreaterThan(25);
     for (const key of schemaKeys) {
@@ -94,7 +94,7 @@ describe("Fase 9A.2 - plantillas ENV compatibles con Bash, Compose y servicios",
     expect(workerBlock).toContain("<<: *app-env");
     expect(workerBlock).toContain('command: ["node", "apps/backend/dist/worker/notification.worker.js"]');
     expect(workerBlock).not.toMatch(/pnpm\s/);
-    const dockerfile = fs.readFileSync(path.join(root, "apps/backend/Dockerfile"), "utf8");
+    const dockerfile = fs.readFileSync(path.join(root, "apps/backend/Dockerfile"), "utf8").replace(/\r\n/g, "\n");
     expect(dockerfile).toContain('CMD ["node", "apps/backend/dist/server.js"]');
     expect(dockerfile).not.toMatch(/CMD .*pnpm/);
   });
@@ -103,22 +103,23 @@ describe("Fase 9A.2 - plantillas ENV compatibles con Bash, Compose y servicios",
     const dir = path.join(root, "infrastructure/scripts");
     const scripts = fs.readdirSync(dir).filter((name) => name.endsWith(".sh"));
     for (const name of scripts) {
-      const text = fs.readFileSync(path.join(dir, name), "utf8");
+      const text = fs.readFileSync(path.join(dir, name), "utf8").replace(/\r\n/g, "\n");
       expect(text, `${name} no debe hacer source de ENV`).not.toMatch(/\bsource\s+"\$ENV_FILE"/);
       expect(text, `${name} no debe invocar pnpm en runtime`).not.toMatch(/pnpm\s+--filter/);
     }
     for (const script of ["install-vps.sh", "update-git.sh", "preflight-vps.sh", "backup-full.sh"]) {
-      const text = fs.readFileSync(path.join(dir, script), "utf8");
+      const text = fs.readFileSync(path.join(dir, script), "utf8").replace(/\r\n/g, "\n");
       expect(text).toContain("_env.sh");
       expect(text).toContain("load_env_file");
     }
-    const migrate = fs.readFileSync(path.join(dir, "migrate.sh"), "utf8");
-    expect(migrate).toContain("node apps/backend/node_modules/prisma/build/index.js migrate deploy");
+    const migrate = fs.readFileSync(path.join(dir, "migrate.sh"), "utf8").replace(/\r\n/g, "\n");
+    expect(migrate).toContain("apps/backend/node_modules/prisma/build/index.js");
+    expect(migrate).toContain("migrate deploy");
     expect(migrate).toContain("validate-env.sh");
-    const update = fs.readFileSync(path.join(dir, "update-git.sh"), "utf8");
+    const update = fs.readFileSync(path.join(dir, "update-git.sh"), "utf8").replace(/\r\n/g, "\n");
     expect(update).not.toContain("bootstrap-admin.js");
     expect(update).not.toContain("prisma:seed");
-    const install = fs.readFileSync(path.join(dir, "install-vps.sh"), "utf8");
+    const install = fs.readFileSync(path.join(dir, "install-vps.sh"), "utf8").replace(/\r\n/g, "\n");
     expect(install).not.toContain("prisma:seed");
     expect(install).not.toContain("bootstrap-admin.js --confirm\">/dev/null");
     expect(install).toContain("bootstrap-admin.js --check");

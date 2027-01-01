@@ -20,6 +20,7 @@ import StatusBadge from "@/components/common/StatusBadge";
 import ActionButton from "@/components/common/ActionButton";
 import InputField from "@/components/common/InputField";
 import Modal from "@/components/common/Modal";
+import SlugField from "@/components/common/SlugField";
 import { useToast } from "@/hooks/useToast";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useCmsSite } from "@/modules/cms/hooks/useCmsSite";
@@ -35,16 +36,6 @@ import {
   formatDateTimeWithTime,
 } from "@/modules/comun/utils/labels";
 import { getApiErrorMessage } from "@/utils/apiError";
-
-function slugify(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-}
 
 interface CreateFormState {
   title: string;
@@ -70,7 +61,6 @@ export default function PagesPage() {
     slug: "",
     template: "hero",
   });
-  const [slugTouched, setSlugTouched] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
 
@@ -109,7 +99,6 @@ export default function PagesPage() {
 
   const handleOpenCreate = () => {
     setCreateForm({ title: "", slug: "", template: "hero" });
-    setSlugTouched(false);
     setCreateError("");
     setCreateOpen(true);
   };
@@ -382,31 +371,20 @@ export default function PagesPage() {
           <InputField
             label="Título"
             value={createForm.title}
-            onChange={(event) => {
-              const title = event.target.value;
-              setCreateForm((current) => ({
-                ...current,
-                title,
-                slug: slugTouched ? current.slug : slugify(title),
-              }));
-            }}
+            onChange={(event) => setCreateForm((current) => ({ ...current, title: event.target.value }))}
             placeholder="Inicio"
             required
           />
 
-          <InputField
+          <SlugField
             label="Ruta (slug)"
             value={createForm.slug}
-            onChange={(event) => {
-              setSlugTouched(true);
-              setCreateForm((current) => ({
-                ...current,
-                slug: event.target.value.toLowerCase().replace(/\s+/g, "-"),
-              }));
-            }}
+            name={createForm.title}
+            onChange={(slug) => setCreateForm((current) => ({ ...current, slug }))}
+            takenSlugs={pages.map((page) => page.slug)}
             placeholder="inicio"
-            inputClassName="font-mono"
             required
+            inputClassName="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-800 dark:bg-slate-900"
           />
 
           <div className="space-y-2">

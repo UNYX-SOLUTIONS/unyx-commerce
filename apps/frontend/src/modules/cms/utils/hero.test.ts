@@ -49,6 +49,25 @@ function asset(id: string): MediaAssetDto {
     checksum: "hash",
     createdAt: "2026-12-20T00:00:00.000Z",
     updatedAt: "2026-12-20T00:00:00.000Z",
+    optimization: {
+      status: "NOT_AVAILABLE",
+      provider: "local",
+      originalSizeBytes: 100,
+      optimizedSizeBytes: 100,
+      originalWidth: 1200,
+      originalHeight: 800,
+      optimizedWidth: 1200,
+      optimizedHeight: 800,
+      originalMimeType: "image/jpeg",
+      deliveredMimeType: "image/jpeg",
+      reductionPercent: 0,
+      physicalSizeBytes: 100,
+      physicalSavingsBytes: 0,
+      originalRetained: true,
+      fallbackReason: null,
+      primaryRepresentation: null,
+      fallbackUsed: false,
+    },
   };
 }
 

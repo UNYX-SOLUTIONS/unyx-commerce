@@ -1,4 +1,5 @@
 import { api } from "@/config/api";
+import { uploadFileWithProgress, type UploadRequestContext } from "@/utils/upload";
 import type {
   MediaAssetDto,
   MediaKind,
@@ -151,13 +152,29 @@ export async function listMedia(
 export async function uploadMedia(
   scope: CmsScope,
   file: File,
-  altText: string
+  altText: string,
+  context?: Partial<UploadRequestContext>
 ): Promise<MediaAssetDto> {
   const form = new FormData();
   form.append("file", file);
   form.append("altText", altText);
+  const controller = new AbortController();
+  const signal = context?.signal ?? controller.signal;
+  if (context?.onProgress) {
+    return uploadFileWithProgress<MediaAssetDto>({
+      url: "/v1/admin/media",
+      params: scopeParams(scope),
+      form,
+      file,
+      signal,
+      correlationId: context.correlationId,
+      onProgress: context.onProgress,
+    });
+  }
   const { data } = await api.post<MediaAssetDto>("/v1/admin/media", form, {
     params: scopeParams(scope),
+    signal,
+    timeout: 120000,
   });
   return data;
 }
@@ -178,20 +195,34 @@ export async function updateMediaAlt(
 export async function replaceMedia(
   scope: CmsScope,
   mediaId: string,
-  file: File
+  file: File,
+  context?: Partial<UploadRequestContext>
 ): Promise<MediaAssetDto> {
   const form = new FormData();
   form.append("file", file);
+  const controller = new AbortController();
+  const signal = context?.signal ?? controller.signal;
+  if (context?.onProgress) {
+    return uploadFileWithProgress<MediaAssetDto>({
+      url: `/v1/admin/media/${mediaId}/replace`,
+      params: scopeParams(scope),
+      form,
+      file,
+      signal,
+      correlationId: context.correlationId,
+      onProgress: context.onProgress,
+    });
+  }
   const { data } = await api.post<MediaAssetDto>(
     `/v1/admin/media/${mediaId}/replace`,
     form,
-    { params: scopeParams(scope) }
+    { params: scopeParams(scope), signal, timeout: 120000 }
   );
   return data;
 }
 
-export async function deleteMedia(scope: CmsScope, mediaId: string): Promise<{ id: string }> {
-  const { data } = await api.delete<{ id: string }>(`/v1/admin/media/${mediaId}`, {
+export async function deleteMedia(scope: CmsScope, mediaId: string): Promise<{ id: string; deletionJobId?: string }> {
+  const { data } = await api.delete<{ id: string; deletionJobId?: string }>(`/v1/admin/media/${mediaId}`, {
     params: scopeParams(scope),
   });
   return data;

@@ -1,7 +1,24 @@
 ﻿# Backlog de UNYX Commerce
 
-Actualizado: 2027-01-01 (Fase 9B.1 — automatización definitiva del despliegue).
-Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.18.md`.
+Actualizado: 2027-01-01 (Fase 9B.2 — estabilización funcional, integración Storage y UX).
+Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.19.md`.
+
+## Fase 9B.2 — implementado en repositorio/local (2027-01-01)
+
+- [x] FIX-01: Content-Type por firma binaria real (WebP/JPEG/PNG/GIF/PDF), representación optimizada por defecto con fallback a original, `Content-Length`/`ETag`/304/`Cache-Control`/`nosniff`; URLs `.jpg` existentes compatibles; pruebas unitarias.
+- [x] FIX-02: metadatos de optimización en `MediaAssetDto` y UI (original/optimizado peso+dims+MIME, % transferencia, espacio físico, proveedor, estado, original conservado, fallback/motivo); compatibilidad local sin metadatos; pruebas unitarias.
+- [x] FIX-03: utilidad única `slug.ts` + `SlugField` reutilizable (generación en tiempo real, acentos/símbolos, edición manual, regenerar, conflicto de ámbito, sin sobrescribir existentes) aplicada a clientes, sitios, productos, categorías y páginas; validación backend definitiva.
+- [x] FIX-04: `CategoryMultiSelect` con búsqueda, selección múltiple, chips, carga, vacío explicativo, creación rápida con slug/publicación, refresco sin perder formulario y persistencia en borrador/publicado; aislamiento backend por tenant/site.
+- [x] FIX-05: `StorageDeletionJob` + flujo intención → remoto → local con estados `PENDING/REMOTE_DELETED/COMPLETED/FAILED`, auditoría, conservación de referencia local si Storage rechaza, errores reales 401/403/404/429/5xx/timeout, reintentos idempotentes y reemplazo seguro; migración `20270101230000_phase9b2_storage_consistency_upload_limits`.
+- [x] FIX-06: política digital efectiva (producto → asset → default), UI real sin “futuro”, límites/expiración backend ya vigentes, descarga admin no consume límite, bloqueo de versiones con grants/producto publicado, upload idempotente; pruebas unitarias de política/validación; E2E pendiente de PostgreSQL.
+- [x] FIX-07: causa raíz documentada (timeout global axios 15 s + timeout backend→Storage 15 s; Nginx/Traefik no eran la causa), timeouts separados/configurables, `diskStorage` temporal, límites por sitio multimedia 15 MB / PDF 100 MB / otros 15 MB, validación de límite exacto y contrato Storage; pruebas unitarias y pendiente matriz real de PDFs.
+- [x] FIX-08: `UploadProgress` reutilizable con progreso real (`onUploadProgress`), bytes/%, estados preparando/subiendo/procesando/verificando/completado/cancelado/error, cancelar y reintentar en Multimedia, reemplazo y Archivo digital.
+- [x] FIX-09: timeout de subida separado (configurable `VITE_UPLOAD_TIMEOUT_MS`), AbortController, limpieza de temporales, reintento con verificación de estado incierto y backend idempotente por checksum; compensación recuperable si falla persistencia tras subida remota.
+- [x] FIX-10: mensajes específicos con límite/causa/correlación (`X-Request-Id`/`X-Correlation-Id`, `[Ref: ...]`), mapeo 401/403/413/429/5xx/timeout/integridad/persistencia, saneamiento de mensajes remotos y logs sin secretos.
+- [x] FIX-11: reconciliación dry-run filtrable por visibilidad/tipo (referencias sin objeto, legacy local, objeto remoto ausente, huérfanos candidatos sin borrado automático, eliminaciones pendientes/fallidas, cargas incompletas, checksums, versiones inconsistentes), historial, acción explícita auditada `retry_deletion` solo superadmin y UI en Almacenamiento; limitación documentada: UNYX Storage no expone listado remoto completo.
+- [x] Validaciones: backend typecheck/lint/build/prisma validate/generate OK; backend unitarias **123/123** no-DB (incluye 28 casos nuevos Fase 9B.2); suite completa 123/153 con 30 fallas por PostgreSQL local ausente; frontend typecheck/lint/build OK; frontend **30/30**; `envTemplates` 4/4.
+- [ ] Pendiente/bloqueado: ejecución Docker real, migración sobre PostgreSQL, matriz real PDFs 19 KB–100 MB, E2E flujo comercial digital, validación con UNYX Storage/R2 real, Playwright y validación visual en staging/VPS. No se conectó al VPS ni se modificó producción.
+- [x] Documentación: `FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md`, `VALIDACION_FASE9B_2.md`, `STORAGE_MULTITENANT.md`, `COMMERCE_ENTREGA_DIGITAL.md`, `PROTECCION_ARCHIVOS_DIGITALES.md`, `INTEGRACION_UNYX_STORAGE.md`, guías de despliegue, README, BACKLOG y maestro v0.19.
 
 ## Fase 9B.1 — completado en repositorio/local (2027-01-01)
 

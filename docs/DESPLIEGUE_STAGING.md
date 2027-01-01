@@ -7,6 +7,8 @@
 > **Actualización Fase 9A.2 (2026-12-31):** correcciones derivadas del primer intento real en staging y secuencia manual de actualización/rollback en `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`.
 >
 > **Actualización Fase 9B.1 (2027-01-01):** la actualización habitual en staging se reduce a `cd /docker/unyx-commerce && git pull && bash deploy.sh`; el script automatiza respaldo, verificación, build, migraciones, healthchecks y rollback seguro. Ver `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`. La validación real con daemon Docker/VPS sigue pendiente (daemon Docker no disponible en la máquina local).
+>
+> **Actualización Fase 9B.2 (2027-01-01):** el mismo `git pull && bash deploy.sh` aplica la migración de límites/deletion jobs y las variables nuevas tienen default (sin editar `.env.staging`). Incluye Content-Type real de imágenes optimizadas, metadatos, slugs, selector de categorías, política digital real, subida de PDF con timeout separado/progreso/cancelación, eliminación segura y reconciliación dry-run. Ver `docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md` y `docs/VALIDACION_FASE9B_2.md`.
 
 ## 1. Separación de entornos
 

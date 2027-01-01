@@ -10,7 +10,7 @@ import * as controller from "./media.controller.js";
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: env.MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
+  limits: { fileSize: env.MEDIA_MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, callback) => {
     if (!isAllowedUploadMime(file.mimetype)) {
       callback(

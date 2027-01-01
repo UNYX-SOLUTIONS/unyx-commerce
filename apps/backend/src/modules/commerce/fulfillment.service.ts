@@ -9,6 +9,58 @@ import { assertSiteModuleEnabled, isSiteModuleEnabled } from "../provisioning/si
 
 export const DEFAULT_TEST_DIGITAL_POLICY = { maxDownloads: 3, accessPeriodDays: 30, linkTtlMinutes: 60, isDefaultTestPolicy: true } as const;
 
+export interface ResolvedDigitalPolicy {
+  maxDownloads: number | null;
+  accessPeriodDays: number | null;
+  linkTtlMinutes: number;
+  isDefaultTestPolicy: boolean;
+}
+
+function parsePolicyNumber(value: unknown, fallback: number | null): number | null {
+  if (value === null) return null;
+  if (typeof value === "number" && Number.isFinite(value)) return Math.max(0, Math.floor(value));
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "") return null;
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) return Math.max(0, Math.floor(parsed));
+  }
+  return fallback;
+}
+
+/**
+ * Política efectiva de entrega digital.
+ * - `maxDownloads`: null/ilimitado; 0 = sin descargas; N = límite de descargas del comprador.
+ * - `accessPeriodDays`: null/sin vencimiento; 0 = vence inmediatamente; N = días desde la emisión.
+ * Prioridad: attributes.digitalPolicy del producto -> columnas del DigitalAsset (compatibilidad) -> política de prueba por defecto.
+ */
+export function resolveDigitalPolicy(
+  productAttributes: Record<string, unknown> | null | undefined,
+  assetPolicy?: { maxDownloads?: number | null; accessPeriodDays?: number | null }
+): ResolvedDigitalPolicy {
+  const configured = productAttributes && typeof productAttributes === "object" ? productAttributes.digitalPolicy : undefined;
+  if (configured && typeof configured === "object" && !Array.isArray(configured)) {
+    const policy = configured as Record<string, unknown>;
+    return {
+      maxDownloads: parsePolicyNumber(policy.maxDownloads, DEFAULT_TEST_DIGITAL_POLICY.maxDownloads),
+      accessPeriodDays: parsePolicyNumber(policy.accessPeriodDays, DEFAULT_TEST_DIGITAL_POLICY.accessPeriodDays),
+      linkTtlMinutes: typeof policy.linkTtlMinutes === "number" && Number.isFinite(policy.linkTtlMinutes)
+        ? Math.min(1440, Math.max(5, Math.floor(policy.linkTtlMinutes)))
+        : DEFAULT_TEST_DIGITAL_POLICY.linkTtlMinutes,
+      isDefaultTestPolicy: false,
+    };
+  }
+  if (assetPolicy && (assetPolicy.maxDownloads !== undefined && assetPolicy.maxDownloads !== null || assetPolicy.accessPeriodDays !== undefined && assetPolicy.accessPeriodDays !== null)) {
+    return {
+      maxDownloads: parsePolicyNumber(assetPolicy.maxDownloads ?? undefined, DEFAULT_TEST_DIGITAL_POLICY.maxDownloads),
+      accessPeriodDays: parsePolicyNumber(assetPolicy.accessPeriodDays ?? undefined, DEFAULT_TEST_DIGITAL_POLICY.accessPeriodDays),
+      linkTtlMinutes: DEFAULT_TEST_DIGITAL_POLICY.linkTtlMinutes,
+      isDefaultTestPolicy: false,
+    };
+  }
+  return { ...DEFAULT_TEST_DIGITAL_POLICY };
+}
+
 export interface FulfillmentGrantSummary { id: string; orderItemId: string; productId: string; productName: string; assetVersion: number; status: string; environment: string; maxDownloads: number | null; downloadsUsed: number; accessStartsAt: string; accessExpiresAt: string | null; lastDownloadAt: string | null; revokedAt: string | null; }
 
 export async function processPaymentConfirmed(tenantId: string, siteId: string, payload: { orderId?: string; paymentId?: string }): Promise<{ fulfilled: boolean; reason?: string; grants: Array<{ id: string; productName: string; }> }> {
@@ -43,19 +95,13 @@ if (!(await isSiteModuleEnabled(siteId, tenantId, "DIGITAL_DELIVERY"))) return {
       if (createHash("sha256").update(buffer).digest("hex") !== asset.checksum) throw new AppError(409, "ASSET_CORRUPTED", "Checksum del archivo digital no coincide");
       const product = await prisma.product.findFirst({ where: { id: item.productId, tenantId, siteId } });
       const attrs = (product?.attributes ?? {}) as Record<string, unknown>;
-      const configured = attrs.digitalPolicy && typeof attrs.digitalPolicy === "object" ? attrs.digitalPolicy as Record<string, unknown> : null;
-      const policy = configured ? {
-        maxDownloads: configured.maxDownloads === null ? null : typeof configured.maxDownloads === "number" ? Math.max(0, Math.floor(configured.maxDownloads)) : DEFAULT_TEST_DIGITAL_POLICY.maxDownloads,
-        accessPeriodDays: configured.accessPeriodDays === null ? null : typeof configured.accessPeriodDays === "number" ? Math.max(0, Math.floor(configured.accessPeriodDays)) : DEFAULT_TEST_DIGITAL_POLICY.accessPeriodDays,
-        linkTtlMinutes: typeof configured.linkTtlMinutes === "number" ? Math.max(5, Math.floor(configured.linkTtlMinutes)) : DEFAULT_TEST_DIGITAL_POLICY.linkTtlMinutes,
-        isDefaultTestPolicy: false,
-      } : { ...DEFAULT_TEST_DIGITAL_POLICY };
+      const policy = resolveDigitalPolicy(attrs, { maxDownloads: asset.maxDownloads, accessPeriodDays: asset.accessPeriodDays });
       const buyer = order.buyer as { email?: string; firstName?: string; lastName?: string };
       const buyerEmail = (buyer.email ?? "").trim().toLowerCase();
       const now = new Date();
       const accessExpiresAt = policy.accessPeriodDays === null ? null : new Date(now.getTime() + policy.accessPeriodDays * 86400000);
       await prisma.$transaction(async (tx) => {
-        const grant = await tx.downloadGrant.create({ data: { tenantId, siteId, orderId: order.id, orderItemId: item.id, customerId: order.customerId, buyerEmail, productId: item.productId, productName: item.productName, digitalAssetId: asset.id, assetVersion: asset.version, fileName: asset.fileName, status: "ENABLED", environment: payment.environment, policySnapshot: policy as Prisma.InputJsonValue, maxDownloads: policy.maxDownloads, accessStartsAt: now, accessExpiresAt } });
+        const grant = await tx.downloadGrant.create({ data: { tenantId, siteId, orderId: order.id, orderItemId: item.id, customerId: order.customerId, buyerEmail, productId: item.productId, productName: item.productName, digitalAssetId: asset.id, assetVersion: asset.version, fileName: asset.fileName, status: "ENABLED", environment: payment.environment, policySnapshot: policy as unknown as Prisma.InputJsonValue, maxDownloads: policy.maxDownloads, accessStartsAt: now, accessExpiresAt } });
         await tx.digitalFulfillment.upsert({ where: { orderItemId: item.id }, update: { status: "ENABLED", emailStatus: "PENDING", enabledAt: now, environment: payment.environment, error: null }, create: { tenantId, siteId, orderId: order.id, orderItemId: item.id, status: "ENABLED", emailStatus: "PENDING", enabledAt: now, environment: payment.environment } });
         await tx.fulfillmentEvent.create({ data: { tenantId, siteId, orderId: order.id, type: "GRANT_ENABLED", payload: { grantId: grant.id, orderItemId: item.id, assetVersion: asset.version, environment: payment.environment } as Prisma.InputJsonValue } });
         results.push({ id: grant.id, productName: item.productName });

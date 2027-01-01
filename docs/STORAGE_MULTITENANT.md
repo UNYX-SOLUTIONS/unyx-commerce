@@ -59,6 +59,9 @@ Base `/api/v1/admin/storage` (JWT administrativo):
 | GET | `/migration/plan?visibility=all|public|private` | SUPER_ADMIN | Inventario/dry-run sin cambios |
 | POST | `/migration/run` | SUPER_ADMIN | Migra pendientes local→UNYX con reintentos/checksums |
 | POST | `/migration/rollback` | SUPER_ADMIN | Retira referencias migradas del lote; originales intactos |
+| GET | `/limits` | cms:read (scope sitio) | Límites efectivos de carga (multimedia/PDF digital/otros) |
+| GET | `/reconciliation` | cms:read (scope sitio) | Diagnóstico dry-run Commerce↔Storage con filtros e historial |
+| POST | `/reconciliation/actions` | SUPER_ADMIN | Acciones explícitas y auditadas (`retry_deletion`) |
 
 ## 6. Límites conocidos
 
@@ -66,3 +69,37 @@ Base `/api/v1/admin/storage` (JWT administrativo):
 - Si se cambia de proveedor y existen objetos en el proveedor anterior sin rollback/migración, los objetos con `StorageObject` se leen usando el proveedor registrado (requiere credenciales del sitio aún disponibles para ese proveedor); se recomienda migrar/rollback antes de retirar credenciales.
 - UNYX Storage privado solo admite PDF en el contrato actual; ZIP/Office/EPUB/TXT requieren local/S3.
 - La migración no elimina objetos remotos al hacer rollback ni archivos locales originales; la limpieza remota requiere procedimiento autorizado independiente.
+- UNYX Storage no expone endpoint de listado completo/paginado en el contrato actual: la reconciliación no puede enumerar objetos remotos sin `StorageObject` local; se documenta como dependencia externa.
+
+## 7. Fase 9B.2 — entrega, límites, eliminación segura y reconciliación
+
+### 7.1 Entrega pública y Content-Type
+- `GET /api/uploads/:tenantId/:siteId/:fileName` conserva la URL lógica original, pero obtiene bytes + `StorageObject`; detecta el MIME real por firma binaria (`WebP`, `JPEG`, `PNG`, `GIF`, `PDF`) y responde `Content-Type` acorde a los bytes, `Content-Length`, `ETag` fuerte (304 con `If-None-Match`), `Cache-Control` público y `X-Content-Type-Options: nosniff`.
+- La representación primaria (optimizada, p.ej. WebP) se usa por defecto en público; `UnyxStorageProvider.get` hace fallback `primary → original` si la representación primaria no existe (404). Privados usan solo `original` y checksum.
+- No se exponen API Keys, URLs firmadas ni URLs de R2. El bucket R2 no se hace público.
+
+### 7.2 Metadatos de optimización
+- `MediaAssetDto.optimization` incluye original/entregado (bytes, dimensiones, MIME), % reducción (transferencia), tamaño físico y ahorro/sobrecosto físico, proveedor, estado (`OPTIMIZED/ORIGINAL_ONLY/FALLBACK/PENDING/ERROR/NOT_AVAILABLE`), `originalRetained`, `fallbackReason`, `fallbackUsed` y `primaryRepresentation`.
+- Almacenamiento local y archivos antiguos sin metadatos siguen funcionando con valores originales coherentes.
+
+### 7.3 Límites configurables
+- Variables globales: `MAX_UPLOAD_MB` (compatibilidad, default 15), `MEDIA_MAX_UPLOAD_MB` (default `MAX_UPLOAD_MB`), `DIGITAL_MAX_UPLOAD_MB` (default 100, objetivo PDF).
+- Por sitio en `StorageConfiguration.mediaMaxUploadMb` / `digitalMaxUploadMb` (nullable = global; máximo global como tope). Efectivos expuestos en `GET /api/v1/admin/storage/limits` y en `overview.uploadLimits`.
+- PDF digital usa `digitalPdfMaxUploadMb`; otros formatos digitales usan `min(MAX_UPLOAD_MB, digital)`. Multimedia usa `mediaMaxUploadMb`. El límite real de UNYX Storage prevalece: un 413 se traduce a `UNYX_STORAGE_FILE_TOO_LARGE`. No se modificó UNYX Storage.
+
+### 7.4 Eliminación segura (FIX-05)
+Nuevo modelo `StorageDeletionJob` (`PENDING → REMOTE_DELETED → COMPLETED`, `FAILED`) y flujo `storage.deletion.ts`:
+1. Validación de permisos/scope, referencias y dependencias (Multimedia: secciones/identidad; Digital: versión activa, producto publicado, grants emitidos).
+2. Registro de intención + auditoría `STORAGE_DELETE_REQUESTED`.
+3. Borrado remoto (`deleteObject`); 404 remoto es idempotente; 401/403/429/5xx/timeout devuelven error real saneado y dejan job `FAILED` **sin eliminar la referencia local**.
+4. Limpieza local solo tras confirmar remoto; si falla, job queda `REMOTE_DELETED` recuperable.
+5. `COMPLETED` + auditoría `STORAGE_DELETE_COMPLETED`.
+- Reemplazos de multimedia no revierten el archivo nuevo si falla la limpieza del anterior; devuelven `storageCleanupPending`.
+- No se amplían permisos de API Keys; si falta `files:delete` se muestra el error y no se pierde información.
+
+### 7.5 Reconciliación (FIX-11)
+- `GET /api/v1/admin/storage/reconciliation` (`cms:read`, scope sitio): dry-run de solo lectura con filtros `visibility` y `entityType` y verificación remota por objeto (`checkRemote`), sin listado remoto.
+- Detecta: referencias locales sin objeto/archivo, legacy local, objeto remoto ausente/error de verificación, candidatos a huérfano (nunca se borran), eliminaciones `PENDING/FAILED/REMOTE_DELETED`, cargas incompletas, checksum divergente y versiones digitales inconsistentes.
+- `POST /api/v1/admin/storage/reconciliation/actions` (solo `SUPER_ADMIN`): `{ action: "retry_deletion", jobId }` explícito, con confirmación en UI y auditoría `STORAGE_RECONCILIATION_RETRY_DELETION`. Idempotente: `COMPLETED` no llama a Storage; `REMOTE_DELETED` no repite DELETE remoto.
+- UI en Almacenamiento (superadmin): filtros, diagnóstico, resumen, hallazgos/recomendaciones, reintento confirmado, historial de jobs y auditoría reciente. Todo acotado a `tenantId + siteId`; no interviene otros clientes/sitios.
+- Limitaciones explícitas en el reporte: no hay listado remoto total en el contrato actual; verificación remota limitada a 250 objetos por ejecución; no elimina huérfanos automáticamente.

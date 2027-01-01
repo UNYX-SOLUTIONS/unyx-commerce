@@ -11,3 +11,6 @@ storageAdminRouter.put("/config", requireSuperAdmin, controller.saveConfig);
 storageAdminRouter.get("/migration/plan", requireSuperAdmin, controller.migrationPlan);
 storageAdminRouter.post("/migration/run", requireSuperAdmin, controller.migrationRun);
 storageAdminRouter.post("/migration/rollback", requireSuperAdmin, controller.migrationRollback);
+storageAdminRouter.get("/limits", requireCmsPermission("cms:read"), controller.uploadLimits);
+storageAdminRouter.get("/reconciliation", requireCmsPermission("cms:read"), controller.reconciliation);
+storageAdminRouter.post("/reconciliation/actions", requireSuperAdmin, controller.reconciliationAction);

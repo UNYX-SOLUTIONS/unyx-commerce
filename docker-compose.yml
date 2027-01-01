@@ -30,6 +30,8 @@ x-app-env: &app-env
   SMTP_ALLOWED_HOSTS: ${SMTP_ALLOWED_HOSTS:-}
   STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://dev.commerce.unyxsolutions.com}
   MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
+  MEDIA_MAX_UPLOAD_MB: ${MEDIA_MAX_UPLOAD_MB:-15}
+  DIGITAL_MAX_UPLOAD_MB: ${DIGITAL_MAX_UPLOAD_MB:-100}
   BOOKING_HOLD_TTL_MINUTES: ${BOOKING_HOLD_TTL_MINUTES:-15}
   STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
   STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
@@ -52,6 +54,7 @@ services:
         VITE_API_URL: ${VITE_API_URL:-/api}
         VITE_APP_NAME: ${VITE_APP_NAME:-UNYX Commerce}
         VITE_PAO_PREVIEW_URL: ${VITE_PAO_PREVIEW_URL:-}
+        VITE_UPLOAD_TIMEOUT_MS: ${VITE_UPLOAD_TIMEOUT_MS:-900000}
     image: ${INSTANCE_NAME:-unyx-commerce}-frontend:${UNYX_COMMERCE_IMAGE_TAG:-latest}
     container_name: ${INSTANCE_NAME:-unyx-commerce}-frontend
     restart: unless-stopped

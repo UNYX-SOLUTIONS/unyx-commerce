@@ -1772,6 +1772,8 @@ model StorageConfiguration {
   projectId             String?
   projectName           String?
   credentialsCiphertext String?
+  mediaMaxUploadMb      Int?
+  digitalMaxUploadMb    Int?
   lastCheckedAt         DateTime?
   lastCheckStatus       String?
   lastCheckMessage      String?
@@ -1784,6 +1786,33 @@ model StorageConfiguration {
 
 /// Referencia lógica de un archivo público o privado al proveedor activo.
 /// Para UNYX Storage conserva el id estable y checksum para integridad/rollback.
+model StorageDeletionJob {
+  id            String    @id @default(cuid())
+  tenantId      String
+  siteId        String
+  entityType    String
+  entityId      String
+  visibility    String
+  provider      String
+  objectKey     String
+  remoteId      String?
+  state         String    @default("PENDING")
+  attempts      Int       @default(0)
+  lastError     String?
+  lastErrorCode String?
+  correlationId String?
+  requestedById String?
+  metadata      Json?
+  remoteDeletedAt DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([tenantId, siteId, state])
+  @@index([tenantId, siteId, entityType, entityId])
+  @@index([tenantId, siteId, objectKey])
+}
+
 model StorageObject {
   id               String   @id @default(cuid())
   tenantId         String

@@ -1,6 +1,10 @@
+import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
 import { env } from "../../config/env.js";
+import { getUploadTempRoot } from "../../config/uploads.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { requireCmsPermission } from "../cms/authorization.js";
@@ -19,8 +23,16 @@ const ALLOWED_DIGITAL = new Set([
   "text/plain",
 ]);
 const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: env.MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
+  storage: multer.diskStorage({
+    destination: (_req, _file, callback) => {
+      const dir = getUploadTempRoot();
+      void mkdir(dir, { recursive: true }).then(() => callback(null, dir)).catch((error) => callback(error as Error, dir));
+    },
+    filename: (_req, file, callback) => {
+      callback(null, `${randomUUID()}${path.extname(file.originalname).toLowerCase().slice(0, 12)}`);
+    },
+  }),
+  limits: { fileSize: env.DIGITAL_MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_DIGITAL.has(file.mimetype)) { cb(new AppError(400, "UNSUPPORTED_DIGITAL_FILE", "Formato digital no permitido (PDF, ZIP, DOCX, XLSX, PPTX, EPUB, TXT)")); return; }
     cb(null, true);

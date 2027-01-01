@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Plus, Save, Send, Trash2, Upload } from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
@@ -7,15 +7,21 @@ import ActionButton from "@/components/common/ActionButton";
 import InfoBadge from "@/components/common/InfoBadge";
 import Modal from "@/components/common/Modal";
 import LoadingSpinner from "@/components/common/LoadingSpinner";
+import SlugField from "@/components/common/SlugField";
+import UploadProgress, { type UploadTaskView } from "@/components/common/UploadProgress";
 import MediaImagePicker from "@/modules/cms/components/MediaImagePicker";
 import { useCmsSite } from "@/modules/cms/hooks/useCmsSite";
 import { listMedia, uploadMedia } from "@/modules/cms/services/cmsService";
+import { getUploadLimits, type UploadLimitsDto } from "@/modules/configuracion/services/storageService";
 import { useToast } from "@/hooks/useToast";
 import { getApiErrorMessage } from "@/utils/apiError";
+import { describeUploadError, isUploadCancelledError } from "@/utils/upload";
 import type { MediaAssetDto } from "@unyx-commerce/shared-types";
 import ProductSelector from "../components/ProductSelector";
+import CategoryMultiSelect from "../components/CategoryMultiSelect";
 import { createProduct, deleteDigitalAsset, getProduct, listCategories, listDigitalAssets, listProducts, publishProduct, updateProduct, uploadDigitalAsset, type CategoryDto, type ProductDto, type ProductInput } from "../services/commerceService";
 import { formatMoney } from "../utils/format";
+import { formatBytes } from "@/modules/comun/utils/labels";
 
 type Tab = "general" | "images" | "pricing" | "inventory" | "digital" | "related" | "seo" | "preview";
 const TABS: Array<{ id: Tab; label: string }> = [
@@ -23,12 +29,28 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "inventory", label: "Inventario y variantes" }, { id: "digital", label: "Archivo digital" },
   { id: "related", label: "Productos relacionados" }, { id: "seo", label: "SEO" }, { id: "preview", label: "Previsualizar" },
 ];
-const defaultInput: ProductInput = { name: "", slug: "", sku: "", type: "DIGITAL", shortDescription: "", description: "", primaryImageId: null, priceCents: null, compareAtPriceCents: null, currency: "USD", taxConfig: { taxable: true, taxClass: "standard" }, availability: "AVAILABLE", visible: true, featured: false, sortOrder: 0, attributes: {}, categoryIds: [], images: [], variants: [], relatedProductIds: [], seo: { title: "", description: "", ogImageMediaId: null, canonicalUrl: "", indexable: true } };
+const DEFAULT_DIGITAL_POLICY = { maxDownloads: 3, accessPeriodDays: 30, linkTtlMinutes: 60 } as const;
+type DigitalPolicyValues = { maxDownloads: number | null; accessPeriodDays: number | null; linkTtlMinutes: number };
+function readDigitalPolicy(attributes: Record<string, unknown> | undefined): DigitalPolicyValues {
+  const raw = attributes?.digitalPolicy;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>;
+    return {
+      maxDownloads: record.maxDownloads === null ? null : typeof record.maxDownloads === "number" ? record.maxDownloads : DEFAULT_DIGITAL_POLICY.maxDownloads,
+      accessPeriodDays: record.accessPeriodDays === null ? null : typeof record.accessPeriodDays === "number" ? record.accessPeriodDays : DEFAULT_DIGITAL_POLICY.accessPeriodDays,
+      linkTtlMinutes: typeof record.linkTtlMinutes === "number" ? record.linkTtlMinutes : DEFAULT_DIGITAL_POLICY.linkTtlMinutes,
+    };
+  }
+  return { ...DEFAULT_DIGITAL_POLICY };
+}
+const defaultInput: ProductInput = { name: "", slug: "", sku: "", type: "DIGITAL", shortDescription: "", description: "", primaryImageId: null, priceCents: null, compareAtPriceCents: null, currency: "USD", taxConfig: { taxable: true, taxClass: "standard" }, availability: "AVAILABLE", visible: true, featured: false, sortOrder: 0, attributes: { digitalPolicy: { ...DEFAULT_DIGITAL_POLICY } }, categoryIds: [], images: [], variants: [], relatedProductIds: [], seo: { title: "", description: "", ogImageMediaId: null, canonicalUrl: "", indexable: true } };
 const input = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-800 dark:bg-slate-900";
 const label = "block text-xs font-semibold text-slate-700 dark:text-slate-300";
 
 function toInput(p: ProductDto): ProductInput {
-  return { name: p.name, slug: p.slug, sku: p.sku, type: p.type, shortDescription: p.shortDescription, description: p.description, primaryImageId: p.primaryImageId, priceCents: p.priceCents, compareAtPriceCents: p.compareAtPriceCents, currency: p.currency, taxConfig: p.taxConfig, availability: p.availability, visible: p.visible, featured: p.featured, sortOrder: p.sortOrder, attributes: p.attributes ?? {}, categoryIds: p.categories?.map((c) => c.categoryId) ?? p.categoryIds ?? [], images: p.images.map((i) => ({ mediaAssetId: i.mediaAssetId, altText: i.altText })), variants: p.variants, relatedProductIds: p.relatedFrom?.map((r: { relatedProductId: string }) => r.relatedProductId) ?? p.relatedProductIds ?? [], seo: p.seo ?? { title: "", description: "", ogImageMediaId: null, canonicalUrl: "", indexable: true } };
+  const attributes = { ...(p.attributes ?? {}) };
+  if (p.type === "DIGITAL" && !attributes.digitalPolicy) attributes.digitalPolicy = { ...DEFAULT_DIGITAL_POLICY };
+  return { name: p.name, slug: p.slug, sku: p.sku, type: p.type, shortDescription: p.shortDescription, description: p.description, primaryImageId: p.primaryImageId, priceCents: p.priceCents, compareAtPriceCents: p.compareAtPriceCents, currency: p.currency, taxConfig: p.taxConfig, availability: p.availability, visible: p.visible, featured: p.featured, sortOrder: p.sortOrder, attributes, categoryIds: p.categories?.map((c) => c.categoryId) ?? p.categoryIds ?? [], images: p.images.map((i) => ({ mediaAssetId: i.mediaAssetId, altText: i.altText })), variants: p.variants, relatedProductIds: p.relatedFrom?.map((r: { relatedProductId: string }) => r.relatedProductId) ?? p.relatedProductIds ?? [], seo: p.seo ?? { title: "", description: "", ogImageMediaId: null, canonicalUrl: "", indexable: true } };
 }
 
 export default function ProductEditorPage() {
@@ -50,9 +72,14 @@ export default function ProductEditorPage() {
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [allProducts, setAllProducts] = useState<ProductDto[]>([]);
   const [assets, setAssets] = useState<NonNullable<ProductDto["digitalAssets"]>>([]);
-  const [assetMeta, setAssetMeta] = useState({ maxDownloads: "", accessPeriodDays: "" });
-  const [uploadingAsset, setUploadingAsset] = useState(false);
+  const [assetTask, setAssetTask] = useState<UploadTaskView | null>(null);
+  const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
+  const [uploadLimits, setUploadLimits] = useState<UploadLimitsDto | null>(null);
+  const uploadControllerRef = useRef<AbortController | null>(null);
+  const uploadFileRef = useRef<File | null>(null);
+  const assetIdsBeforeUploadRef = useRef<Set<string>>(new Set());
   const [relatedSelectorOpen, setRelatedSelectorOpen] = useState(false);
+  const digitalPolicy = readDigitalPolicy(form.attributes);
 
   const load = useCallback(async () => {
     if (!ready) return;
@@ -60,6 +87,7 @@ export default function ProductEditorPage() {
       setLoading(true);
       const [mediaList, cats, list] = await Promise.all([listMedia(scope, { kind: "IMAGE" }), listCategories(scope), listProducts(scope, { pageSize: 100 })]);
       setMedia(mediaList); setCategories(cats); setAllProducts(list.data);
+      void getUploadLimits(scope).then(setUploadLimits).catch(() => setUploadLimits(null));
       if (!isNew && id) {
         const p = await getProduct(scope, id);
         setProduct(p); setForm(toInput(p));
@@ -102,7 +130,87 @@ export default function ProductEditorPage() {
     finally { setPublishing(false); }
   };
   const uploadImage = async (file: File) => { try { const asset = await uploadMedia(scope, file, ""); setMedia((m) => [asset, ...m]); return asset.id; } catch (e) { showError(getApiErrorMessage(e, "No se pudo subir la imagen.")); return null; } };
-  const handleAssetUpload = async (file: File | undefined) => { if (!file || !id) { if (!file) return; } try { setUploadingAsset(true); await uploadDigitalAsset(scope, id!, file!, { maxDownloads: assetMeta.maxDownloads ? Number(assetMeta.maxDownloads) : undefined, accessPeriodDays: assetMeta.accessPeriodDays ? Number(assetMeta.accessPeriodDays) : undefined }); setAssets(await listDigitalAssets(scope, id!)); showSuccess("Archivo digital privado cargado."); } catch (e) { showError(getApiErrorMessage(e, "No fue posible cargar el archivo privado.")); } finally { setUploadingAsset(false); } };
+  const updatePolicyField = (field: "maxDownloads" | "accessPeriodDays", raw: string) => {
+    const trimmed = raw.trim();
+    let value: number | null;
+    if (trimmed === "") value = null;
+    else {
+      const parsed = Number(trimmed);
+      if (!Number.isFinite(parsed) || parsed < 0) return;
+      value = Math.floor(parsed);
+    }
+    const nextPolicy = { ...readDigitalPolicy(form.attributes), [field]: value };
+    setForm((prev) => ({ ...prev, attributes: { ...prev.attributes, digitalPolicy: nextPolicy } }));
+  };
+  const startAssetUpload = async (file: File) => {
+    if (!id) return;
+    uploadFileRef.current = file;
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
+    const policy = readDigitalPolicy(form.attributes);
+    setAssetTask({ fileName: file.name, fileSize: file.size, phase: "preparing", loaded: 0, percent: 0 });
+    try {
+      await uploadDigitalAsset(scope, id, file, { maxDownloads: policy.maxDownloads, accessPeriodDays: policy.accessPeriodDays }, {
+        signal: controller.signal,
+        onProgress: (update) => setAssetTask((prev) => prev ? { ...prev, phase: update.phase, loaded: update.loaded, percent: update.percent, error: undefined } : prev),
+      });
+      setAssets(await listDigitalAssets(scope, id));
+      setAssetTask((prev) => prev ? { ...prev, phase: "completed", loaded: file.size, percent: 100, error: undefined } : prev);
+      showSuccess("Archivo digital privado cargado y registrado.");
+    } catch (error) {
+      if (isUploadCancelledError(error)) {
+        setAssetTask((prev) => prev ? { ...prev, phase: "cancelled", error: "Carga cancelada. Si el servidor alcanzó a procesarla, al reintentar se verificará antes de subir de nuevo." } : prev);
+      } else {
+        const message = describeUploadError(error, "No fue posible cargar el archivo privado.");
+        setAssetTask((prev) => prev ? { ...prev, phase: "error", error: message } : prev);
+        showError(message);
+      }
+    } finally {
+      uploadControllerRef.current = null;
+    }
+  };
+  const handleAssetUpload = async (file: File | undefined) => {
+    if (!file || !id) return;
+    assetIdsBeforeUploadRef.current = new Set(assets.map((asset) => asset.id));
+    await startAssetUpload(file);
+  };
+  const cancelAssetUpload = () => {
+    uploadControllerRef.current?.abort();
+  };
+  const retryAssetUpload = async () => {
+    const file = uploadFileRef.current;
+    if (!file || !id) return;
+    // Antes de reenviar (operación cancelada/incierta) verifica si el backend ya registró el archivo.
+    setAssetTask((prev) => prev ? { ...prev, phase: "verifying", error: undefined } : prev);
+    try {
+      const latest = await listDigitalAssets(scope, id);
+      const before = assetIdsBeforeUploadRef.current;
+      const registered = latest.find((asset) => !before.has(asset.id) && asset.originalName === file.name && asset.sizeBytes === file.size);
+      setAssets(latest);
+      if (registered) {
+        setAssetTask((prev) => prev ? { ...prev, phase: "completed", loaded: file.size, percent: 100, error: undefined } : prev);
+        showSuccess("La carga anterior sí se registró; no se duplicó la versión.");
+        return;
+      }
+    } catch {
+      // Si no se puede verificar, se intenta de nuevo; el backend evita duplicados por checksum.
+    }
+    await startAssetUpload(file);
+  };
+  const handleDeleteAsset = async (assetId: string) => {
+    if (!id) return;
+    try {
+      setDeletingAssetId(assetId);
+      await deleteDigitalAsset(scope, id, assetId);
+      setAssets(await listDigitalAssets(scope, id));
+      showSuccess("Versión histórica eliminada del almacenamiento y de Commerce.");
+    } catch (error) {
+      showError(getApiErrorMessage(error, "No fue posible eliminar el archivo digital; la referencia local se conservó."));
+      setAssets(await listDigitalAssets(scope, id).catch(() => assets));
+    } finally {
+      setDeletingAssetId(null);
+    }
+  };
 
   if (!ready) return <Card className="p-6">Selecciona un sitio.</Card>;
   if (loading) return <div className="flex justify-center py-16"><LoadingSpinner size="md" /></div>;
@@ -124,7 +232,17 @@ export default function ProductEditorPage() {
         {tab === "general" && <>
           <div className="grid gap-4 md:grid-cols-2">
             <div><label className={label}>Nombre *</label><input className={input} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-            <div><label className={label}>Slug *</label><input className={input} value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} /></div>
+            <SlugField
+              label="Slug"
+              required
+              name={form.name}
+              value={form.slug}
+              onChange={(slug) => setForm((prev) => ({ ...prev, slug }))}
+              autoFromName={isNew}
+              takenSlugs={allProducts.filter((p) => p.id !== id).map((p) => p.slug)}
+              excludeSlug={product?.slug}
+              inputClassName={input}
+            />
             <div><label className={label}>SKU / código interno</label><input className={input} value={form.sku ?? ""} onChange={(e) => setForm({ ...form, sku: e.target.value || null })} /></div>
             <div><label className={label}>Tipo de producto</label><select className={input} value={form.type} onChange={(e) => { const type = e.target.value as ProductInput["type"]; setForm({ ...form, type, availability: type === "PHYSICAL" && form.availability === "AVAILABLE" ? "AVAILABLE" : form.availability }); }}><option value="DIGITAL">Digital</option><option value="PHYSICAL">Físico</option><option value="SERVICE">Servicio</option><option value="BOOKABLE_SERVICE">Servicio con reserva</option></select></div>
             <div><label className={label}>Disponibilidad comercial</label><select className={input} value={form.availability} onChange={(e) => setForm({ ...form, availability: e.target.value as ProductInput["availability"] })}><option value="AVAILABLE">Disponible</option><option value="COMING_SOON">Próximamente</option><option value="OUT_OF_STOCK">Agotado</option><option value="UNAVAILABLE">No disponible</option></select></div>
@@ -133,7 +251,17 @@ export default function ProductEditorPage() {
           <div><label className={label}>Descripción corta</label><textarea className={input} rows={2} value={form.shortDescription} onChange={(e) => setForm({ ...form, shortDescription: e.target.value })} /></div>
           <div><label className={label}>Descripción completa</label><textarea className={input} rows={6} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
           <div className="grid gap-4 md:grid-cols-2">
-            <div><label className={label}>Categorías</label><div className="max-h-40 space-y-1 overflow-auto rounded-lg border p-2 dark:border-slate-800">{categories.map((c) => <label key={c.id} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.categoryIds.includes(c.id)} onChange={(e) => setForm({ ...form, categoryIds: e.target.checked ? [...form.categoryIds, c.id] : form.categoryIds.filter((x) => x !== c.id) })} />{c.name} {c.status !== "PUBLISHED" ? "(borrador)" : ""}</label>)}</div></div>
+            <div>
+              <label className={label}>Categorías</label>
+              <CategoryMultiSelect
+                scope={scope}
+                categories={categories}
+                selectedIds={form.categoryIds}
+                onChange={(ids) => setForm((prev) => ({ ...prev, categoryIds: ids }))}
+                onCategoryCreated={(category) => setCategories((prev) => prev.some((c) => c.id === category.id) ? prev.map((c) => c.id === category.id ? { ...c, ...category } : c) : [...prev, { ...category, productsCount: category.productsCount ?? 0 }])}
+                loading={loading}
+              />
+            </div>
             <div className="space-y-2"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.visible} onChange={(e) => setForm({ ...form, visible: e.target.checked })} />Visible en catálogo</label><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.featured} onChange={(e) => setForm({ ...form, featured: e.target.checked })} />Producto destacado</label></div>
           </div>
         </>}
@@ -176,10 +304,33 @@ export default function ProductEditorPage() {
         </>}
 
         {tab === "digital" && <>
-          <InfoBadge variant="info">Archivos privados: no se exponen en la API Storefront ni tienen URL pública. Solo administradores autorizados pueden descargarlos hasta implementar pedidos y pagos.</InfoBadge>
+          <InfoBadge variant="info">Los archivos privados no tienen URL pública ni se exponen en Storefront. Tras confirmar el pago (sandbox o producción según la configuración de pagos) se genera un permiso de descarga para el comprador con estos límites, validados en backend. La descarga administrativa de abajo no consume el límite del comprador.</InfoBadge>
           {isNew ? <p className="text-sm text-slate-500">Guarda primero el producto para cargar su archivo digital privado.</p> : <div className="space-y-3">
-            <div className="grid gap-3 md:grid-cols-3"><div><label className={label}>Límite de descargas (futuro)</label><input type="number" min={0} className={input} value={assetMeta.maxDownloads} onChange={(e) => setAssetMeta({ ...assetMeta, maxDownloads: e.target.value })} /></div><div><label className={label}>Días de acceso (futuro)</label><input type="number" min={0} className={input} value={assetMeta.accessPeriodDays} onChange={(e) => setAssetMeta({ ...assetMeta, accessPeriodDays: e.target.value })} /></div><label className={`flex cursor-pointer items-center justify-center rounded-lg border border-dashed px-3 py-2 text-xs font-semibold ${uploadingAsset ? "opacity-50" : ""}`}><Upload className="mr-2 h-3.5 w-3.5" />{uploadingAsset ? "Cargando…" : "Cargar archivo" }<input type="file" className="hidden" accept=".pdf,.zip,.docx,.xlsx,.pptx,.epub,.txt" onChange={(e) => void handleAssetUpload(e.target.files?.[0])} /></label></div>
-            {assets.length === 0 ? <InfoBadge variant="warning">Archivo digital pendiente de carga. No se ha generado ningún PDF comercial automáticamente.</InfoBadge> : <div className="space-y-2">{assets.map((a) => <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-xs dark:border-slate-800"><span><strong>{a.originalName}</strong> · {a.mimeType} · {(a.sizeBytes / 1024).toFixed(1)} KB · v{a.version} {a.active ? "(activo)" : "(histórico)"}</span><div className="flex gap-2"><a className="text-blue-600 underline" href={`/api/v1/admin/commerce/products/${id}/assets/${a.id}/download?siteId=${siteId}&tenantId=${tenantId}&token=${localStorage.getItem("unyx_commerce_token") ?? ""}`} target="_blank" rel="noreferrer">Descargar (admin)</a><button type="button" className="text-rose-600" onClick={async () => { if (!id) return; await deleteDigitalAsset(scope, id, a.id); setAssets(await listDigitalAssets(scope, id)); }}>Eliminar</button></div></div>)}</div>}
+            <div className="grid gap-3 md:grid-cols-3">
+              <div>
+                <label className={label}>Límite de descargas del comprador</label>
+                <input type="number" min={0} step={1} className={input} value={digitalPolicy.maxDownloads === null ? "" : digitalPolicy.maxDownloads} placeholder="Ilimitado" onChange={(e) => updatePolicyField("maxDownloads", e.target.value)} />
+                <p className="mt-1 text-[10px] text-slate-500">Vacío = ilimitado · 0 = sin descargas · N = máximo de descargas.</p>
+              </div>
+              <div>
+                <label className={label}>Días de acceso desde la emisión</label>
+                <input type="number" min={0} step={1} className={input} value={digitalPolicy.accessPeriodDays === null ? "" : digitalPolicy.accessPeriodDays} placeholder="Sin vencimiento" onChange={(e) => updatePolicyField("accessPeriodDays", e.target.value)} />
+                <p className="mt-1 text-[10px] text-slate-500">Vacío = sin vencimiento · 0 = vence al emitirse · N = días de acceso.</p>
+              </div>
+              <div>
+                <label className={label}>Cargar archivo digital</label>
+                <label className="flex cursor-pointer items-center justify-center rounded-lg border border-dashed px-3 py-2 text-xs font-semibold"><Upload className="mr-2 h-3.5 w-3.5" />Seleccionar archivo<input type="file" className="hidden" accept=".pdf,.zip,.docx,.xlsx,.pptx,.epub,.txt" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; void handleAssetUpload(file); }} /></label>
+                <p className="mt-1 text-[10px] text-slate-500">PDF hasta {(uploadLimits?.digitalPdfMaxUploadMb ?? 100)} MB · otros formatos hasta {(uploadLimits?.digitalOtherMaxUploadMb ?? 15)} MB. Los límites del producto se guardan con el formulario (Guardar borrador/Publicar).</p>
+              </div>
+            </div>
+            {assetTask && (
+              <UploadProgress
+                task={assetTask}
+                onCancel={cancelAssetUpload}
+                onRetry={() => void retryAssetUpload()}
+              />
+            )}
+            {assets.length === 0 ? <InfoBadge variant="warning">Archivo digital pendiente de carga. No se ha generado ningún PDF comercial automáticamente.</InfoBadge> : <div className="space-y-2">{assets.map((a) => <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-xs dark:border-slate-800"><span><strong>{a.originalName}</strong> · {a.mimeType} · {formatBytes(a.sizeBytes)} · v{a.version} {a.active ? "(activo)" : "(histórico)"}{a.active ? " · usa la política configurada arriba" : ""}</span><div className="flex gap-2"><a className="text-blue-600 underline" href={`/api/v1/admin/commerce/products/${id}/assets/${a.id}/download?siteId=${siteId}&tenantId=${tenantId}&token=${localStorage.getItem("unyx_commerce_token") ?? ""}`} target="_blank" rel="noreferrer" title="Descarga administrativa: no consume límite del comprador">Descargar (admin)</a>{!a.active && <button type="button" className="text-rose-600 disabled:opacity-40" disabled={deletingAssetId === a.id || product?.status === "PUBLISHED"} title={product?.status === "PUBLISHED" ? "No se pueden eliminar versiones históricas de un producto publicado" : "Eliminar versión histórica"} onClick={() => void handleDeleteAsset(a.id)}>{deletingAssetId === a.id ? "Eliminando..." : "Eliminar"}</button>}</div></div>)}</div>}
           </div>}
         </>}
 

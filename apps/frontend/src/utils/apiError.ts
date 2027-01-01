@@ -6,6 +6,9 @@ interface ApiValidationIssue {
 interface ApiErrorData {
   error?: string;
   message?: string;
+  code?: string;
+  requestId?: string;
+  correlationId?: string;
   details?: ApiValidationIssue[];
 }
 
@@ -28,8 +31,19 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
   };
   const data = apiError?.response?.data;
 
-  return (
+  const message =
     (data?.error || data?.message || apiError?.message || fallback) +
-    formatDetails(data?.details)
-  );
+    formatDetails(data?.details);
+  const ref = data?.requestId || data?.correlationId;
+  if (ref && !message.includes(ref)) return `${message} [Ref: ${ref}]`;
+  const knownMessages: Record<string, string> = {
+    UPLOAD_ERROR: "El archivo supera el tamaño máximo permitido por el servidor. Revisa el límite vigente.",
+    UNYX_STORAGE_AUTH_ERROR: "Credencial inválida o permisos insuficientes en el almacenamiento.",
+    UNYX_STORAGE_FORBIDDEN: "Permisos insuficientes en el almacenamiento (revisa scopes como files:delete).",
+    UNYX_STORAGE_RATE_LIMITED: "El proveedor limitó temporalmente las solicitudes; reintenta en unos segundos.",
+    UNYX_STORAGE_UNAVAILABLE: "Proveedor de almacenamiento no disponible; reintenta o revisa la conexión.",
+    UNYX_STORAGE_INTEGRITY_ERROR: "Error de integridad del archivo en el almacenamiento.",
+  };
+  if (!data?.error && !data?.message && data?.code && knownMessages[data.code]) return knownMessages[data.code]!;
+  return message;
 }
