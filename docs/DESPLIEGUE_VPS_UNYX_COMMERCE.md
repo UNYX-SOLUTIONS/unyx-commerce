@@ -2,7 +2,7 @@
 
 **Fecha:** 2026-12-31  
 **Referencias:** documento maestro v0.16, Fases 9A/9A.1/9A.2, `unyx-storage` (S08) y convenciones Barbosa/UNYX Storage.  
-**Estado:** **Fase 9B.2 implementada en repositorio; despliegue pendiente del operador con `git pull && bash deploy.sh`.** Staging reportado operativo con 4 contenedores healthy, commit de referencia `3174988`, cliente Pao Barzallo, sitio `pao-barzallo`, Storage `Pao Barzallo - Commerce DEV`. La nueva migración `20270101230000_phase9b2_storage_consistency_upload_limits` y las variables nuevas se aplican automáticamente con `deploy.sh` (etapa 07); no se requiere intervención manual ni editar `.env.staging`. No se conectó al VPS ni se ejecutó Docker real en esta máquina. Ver `docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md`, `docs/VALIDACION_FASE9B_2.md`, `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md` y `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md` (antecedente).
+**Estado:** **Fase 9B.3 implementada en repositorio; recuperación de staging pendiente del operador con `git pull && bash deploy.sh`.** Staging tiene registrado el commit `d3c867e` con los 4 contenedores healthy pero con una inconsistencia detectada: la imagen desplegada contiene 16 migraciones y PostgreSQL solo 15 (`20270101230000_phase9b2_storage_consistency_upload_limits` pendiente) porque `migrate.sh` usaba la imagen anterior por sobrescritura del tag al recargar `.env.staging`. La Fase 9B.3 hace determinista la imagen de migración, valida repositorio↔imagen↔PostgreSQL por nombre/checksum, elimina el no-op con migraciones pendientes y añade diagnóstico a `--check`/`--status`. No se conectó al VPS ni se ejecutó Docker/PostgreSQL real en esta máquina. Ver `docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md`, `docs/VALIDACION_FASE9B_3.md`, `docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md` y `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`.
 
 ## 1. Resumen de auditoría previa
 
@@ -167,6 +167,13 @@ bash deploy.sh
 - `deploy.sh` valida con `validate-env.sh` que los límites sean enteros 1–100 MB y los timeouts milisegundos positivos; no imprime secretos.
 - Nginx (`client_max_body_size 200M`) y Traefik no requieren cambios para PDF hasta 100 MB; el límite efectivo de UNYX Storage debe confirmarse en staging.
 - Validación posterior recomendada: `bash deploy.sh --status`, health/readiness, una imagen optimizada (Content-Type WebP con URL `.jpg`), un PDF de 8 MB, una eliminación con/reintento de permisos y la reconciliación dry-run. Ver `docs/VALIDACION_FASE9B_2.md` §6.
+
+### 5.2 Fase 9B.3 — consistencia de migraciones y recuperación de staging
+
+- `migrate.sh` usa de forma determinista la imagen backend objetivo (`MIGRATION_IMAGE_TAG`/`UNYX_COMMERCE_IMAGE_TAG` explícitos, restaurados tras `load_env_file`), valida que Compose resuelva esa misma imagen y compara por nombre + checksum SHA-256 el repositorio, la imagen objetivo y `_prisma_migrations`. Antes de migrar exige repositorio=imagen; después exige repositorio=imagen=PostgreSQL, 0 pendientes y `prisma migrate status` 0.
+- `deploy.sh` transmite explícitamente el tag objetivo a `migrate.sh`, exige `STATE=CONSISTENT` en el resultado y no hace no-op si el commit figura desplegado pero hay migraciones pendientes: en ese caso crea respaldo verificado, reconstruye imagen objetivo y reconcilia (sin SQL manual, seed, reset ni `db push`).
+- `bash deploy.sh --check` y `bash deploy.sh --status` son de solo lectura e informan commit objetivo/desplegado, imagen objetivo y efectiva, migraciones en repositorio/imagen/PostgreSQL, pendientes por nombre y estado `CONSISTENT | PENDING_MIGRATIONS | IMAGE_MISMATCH | MIGRATION_FAILED | SCHEMA_INCONSISTENT | UNVERIFIED`; si la imagen objetivo aún no existe lo indican claramente sin compilarla.
+- Recuperación de staging: `cd /docker/unyx-commerce && git pull && bash deploy.sh`. Salida esperada en etapa 07: `Estado de consistencia de migraciones: PENDING_MIGRATIONS` (16/16/15) → `Migraciones: APPLIED=yes (16/16, estado CONSISTENT)`. Luego `bash deploy.sh --status` debe mostrar `Estado de consistencia: CONSISTENT` y una segunda ejecución de `bash deploy.sh` debe informar “No hay cambios pendientes”. No requiere intervención manual adicional. Ver `docs/VALIDACION_FASE9B_3.md`.
 
 ## 6. Preparación Pao Barzallo para staging
 

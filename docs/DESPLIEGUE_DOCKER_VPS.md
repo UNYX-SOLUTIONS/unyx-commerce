@@ -70,7 +70,7 @@ docker compose --env-file .env.staging up -d
 docker compose --env-file .env.staging ps
 ```
 
-Para actualizaciones en el VPS, el punto único de entrada es `bash deploy.sh` en la raíz (Fase 9B.1/9B.2): encadena validaciones, respaldo verificado, preservación de imágenes/Compose, build secuencial, migraciones Prisma solo pendientes (incluida la migración 9B.2), arranque de backend/worker/frontend sin tocar PostgreSQL y verificaciones internas/externas. Ver `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md` y `docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md`. Variables nuevas con default seguro (`MEDIA_MAX_UPLOAD_MB=15`, `DIGITAL_MAX_UPLOAD_MB=100`, `VITE_UPLOAD_TIMEOUT_MS=900000`); `.env` existente sigue funcionando. Para producción se debe además:
+Para actualizaciones en el VPS, el punto único de entrada es `bash deploy.sh` en la raíz (Fase 9B.1/9B.2/9B.3): encadena validaciones, respaldo verificado, preservación de imágenes/Compose, build secuencial, migraciones Prisma solo pendientes con imagen objetivo determinista y validación repo↔imagen↔PostgreSQL, arranque de backend/worker/frontend sin tocar PostgreSQL y verificaciones internas/externas. Ver `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`, `docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md` y `docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md`. Variables nuevas con default seguro (`MEDIA_MAX_UPLOAD_MB=15`, `DIGITAL_MAX_UPLOAD_MB=100`, `VITE_UPLOAD_TIMEOUT_MS=900000`); `.env` existente sigue funcionando. Para producción se debe además:
 
 1. Verificar que Traefik resuelve el certificado TLS y que solo 80/443 están públicos.
 2. Confirmar que PostgreSQL no aparece en `docker compose port postgres` ni en el firewall.

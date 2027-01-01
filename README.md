@@ -11,7 +11,9 @@ Workspace.
 
 ## Documentación
 
-- [Documento maestro funcional v0.19](docs/UNYX_Commerce_Documento_Maestro_v0.19.md)
+- [Documento maestro funcional v0.20](docs/UNYX_Commerce_Documento_Maestro_v0.20.md)
+- [Fase 9B.3: consistencia de imagen y migraciones en el despliegue](docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md)
+- [Validación Fase 9B.3](docs/VALIDACION_FASE9B_3.md)
 - [Fase 9B.2: estabilización funcional, integración Storage y UX](docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md)
 - [Validación Fase 9B.2](docs/VALIDACION_FASE9B_2.md)
 - [Fase 9B.1: automatización definitiva del despliegue](docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md)
@@ -138,7 +140,7 @@ git pull
 bash deploy.sh
 ```
 
-`deploy.sh` es el punto único de entrada para actualizar UNYX Commerce: valida, respalda y verifica, preserva imágenes y Compose anteriores, construye secuencialmente, aplica solo migraciones Prisma pendientes, actualiza backend/worker/frontend y verifica 4 contenedores healthy, healthchecks internos y HTTPS. Usa `.env.staging` por defecto (`--env`/`--env-file` para otro entorno), no ejecuta `git pull`, seed ni bootstrap, y para producción exige `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`. Comandos auxiliares: `bash deploy.sh --check`, `bash deploy.sh --status`, `bash deploy.sh --help`. Detalle en [Fase 9B.1](docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md) y [Fase 9B.2](docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md). La Fase 9B.2 aplica automáticamente la migración de límites/eliminación segura y las variables nuevas tienen defaults compatibles (`MEDIA_MAX_UPLOAD_MB=15`, `DIGITAL_MAX_UPLOAD_MB=100`, `VITE_UPLOAD_TIMEOUT_MS=900000`).
+`deploy.sh` es el punto único de entrada para actualizar UNYX Commerce: valida, respalda y verifica, preserva imágenes y Compose anteriores, construye secuencialmente, aplica solo migraciones Prisma pendientes, actualiza backend/worker/frontend y verifica 4 contenedores healthy, healthchecks internos y HTTPS. Usa `.env.staging` por defecto (`--env`/`--env-file` para otro entorno), no ejecuta `git pull`, seed ni bootstrap, y para producción exige `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`. Comandos auxiliares: `bash deploy.sh --check`, `bash deploy.sh --status`, `bash deploy.sh --help`. Detalle en [Fase 9B.1](docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md), [Fase 9B.2](docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md) y [Fase 9B.3](docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md). La Fase 9B.2 aplica automáticamente la migración de límites/eliminación segura y las variables nuevas tienen defaults compatibles (`MEDIA_MAX_UPLOAD_MB=15`, `DIGITAL_MAX_UPLOAD_MB=100`, `VITE_UPLOAD_TIMEOUT_MS=900000`). La Fase 9B.3 garantiza que `migrate.sh` use siempre la imagen backend recién construida (tag explícito no sobrescribible por `.env`), valida por nombre/checksum las migraciones de repositorio, imagen y `_prisma_migrations`, y hace que `deploy.sh` no trate como no-op un commit con migraciones pendientes; `--check`/`--status` informan el estado `CONSISTENT / PENDING_MIGRATIONS / IMAGE_MISMATCH / MIGRATION_FAILED / SCHEMA_INCONSISTENT / UNVERIFIED`.
 
 ## Scripts
 
@@ -147,7 +149,7 @@ bash deploy.sh
 | `bash deploy.sh` | Actualización/despliegue completo en VPS (respaldo, build, migraciones, healthchecks) |
 | `bash deploy.sh --check` | Validaciones previas de solo lectura sin modificar servicios |
 | `bash deploy.sh --status` | Versión desplegada, contenedores, healthchecks y último respaldo |
-| `node infrastructure/scripts/tests/run-deploy-tests.mjs` | Pruebas automatizadas de `deploy.sh`/`migrate.sh` (26 escenarios, Docker simulado) |
+| `node infrastructure/scripts/tests/run-deploy-tests.mjs` | Pruebas automatizadas de `deploy.sh`/`migrate.sh` (38 escenarios, Docker/PostgreSQL simulado) |
 | `pnpm dev` | Arranca backend (3001) y frontend (5173) |
 | `pnpm build` | Compila paquetes compartidos + backend + frontend |
 | `pnpm type-check` | Typecheck estricto en todos los paquetes |

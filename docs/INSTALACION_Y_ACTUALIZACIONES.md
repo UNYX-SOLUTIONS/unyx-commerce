@@ -118,6 +118,12 @@ Compatibilidad de migraciones: Prisma no genera migraciones `down` automáticas.
 - Timeout backend→UNYX: `UNYX_STORAGE_TIMEOUT_MS` sigue aplicando a metadatos; las subidas/descargas grandes usan timeout calculado por tamaño, por lo que el valor existente `15000` no bloquea PDFs grandes.
 - Documentación detallada: `docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md` y validación posterior en `docs/VALIDACION_FASE9B_2.md`.
 
+### Fase 9B.3 — consistencia de imagen/migraciones y diagnóstico
+
+- `deploy.sh` pasa el tag objetivo explícitamente (`MIGRATION_IMAGE_TAG` y `UNYX_COMMERCE_IMAGE_TAG`); `migrate.sh` ya no permite que el `UNYX_COMMERCE_IMAGE_TAG` antiguo del `.env` sobrescriba la imagen nueva al recargar el archivo, valida la imagen efectiva de Compose y compara por nombre/checksum SHA-256 repositorio, imagen objetivo y `_prisma_migrations` antes y después de migrar.
+- El no-op de `deploy.sh` exige esquema consistente: si el commit figura desplegado pero hay migraciones pendientes, ejecuta respaldo verificado y reconciliación segura. `bash deploy.sh --check` y `--status` muestran el estado `CONSISTENT/PENDING_MIGRATIONS/IMAGE_MISMATCH/MIGRATION_FAILED/SCHEMA_INCONSISTENT/UNVERIFIED` sin modificar servicios ni compilar imágenes.
+- No se requieren migraciones ni variables nuevas para esta fase; el procedimiento sigue siendo `git pull && bash deploy.sh`. Ver `docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md` y `docs/VALIDACION_FASE9B_3.md`.
+
 ## 6. Rollback
 
 ### Rollback de aplicación (no revierte migraciones)

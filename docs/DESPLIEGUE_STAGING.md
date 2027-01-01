@@ -9,6 +9,8 @@
 > **Actualización Fase 9B.1 (2027-01-01):** la actualización habitual en staging se reduce a `cd /docker/unyx-commerce && git pull && bash deploy.sh`; el script automatiza respaldo, verificación, build, migraciones, healthchecks y rollback seguro. Ver `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`. La validación real con daemon Docker/VPS sigue pendiente (daemon Docker no disponible en la máquina local).
 >
 > **Actualización Fase 9B.2 (2027-01-01):** el mismo `git pull && bash deploy.sh` aplica la migración de límites/deletion jobs y las variables nuevas tienen default (sin editar `.env.staging`). Incluye Content-Type real de imágenes optimizadas, metadatos, slugs, selector de categorías, política digital real, subida de PDF con timeout separado/progreso/cancelación, eliminación segura y reconciliación dry-run. Ver `docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md` y `docs/VALIDACION_FASE9B_2.md`.
+>
+> **Actualización Fase 9B.3 (2027-01-01):** corrige el falso positivo de migraciones: `migrate.sh` usa siempre la imagen backend objetivo (tag explícito no sobrescribible por `.env`) y valida por nombre/checksum repositorio↔imagen↔`_prisma_migrations`; `deploy.sh` no hace no-op con migraciones pendientes y reconcilia con respaldo verificado; `--check`/`--status` muestran el estado de consistencia. Recuperación de staging con `git pull && bash deploy.sh`. Ver `docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md` y `docs/VALIDACION_FASE9B_3.md`.
 
 ## 1. Separación de entornos
 

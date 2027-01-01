@@ -1,7 +1,18 @@
 ﻿# Backlog de UNYX Commerce
 
-Actualizado: 2027-01-01 (Fase 9B.2 — estabilización funcional, integración Storage y UX).
-Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.19.md`.
+Actualizado: 2027-01-01 (Fase 9B.3 — consistencia de imagen y migraciones en el despliegue).
+Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.20.md`.
+
+## Fase 9B.3 — implementado en repositorio/local (2027-01-01)
+
+- [x] Causa raíz reproducida y documentada: `load_env_file` en `migrate.sh` sobrescribía `UNYX_COMMERCE_IMAGE_TAG` exportado por `deploy.sh` con el tag antiguo de `.env.staging`; `docker compose run` migraba con la imagen anterior (15 migraciones), reportaba `APPLIED=no` y `deploy.sh` actualizaba servicios con la imagen nueva (16) registrando éxito falso.
+- [x] `_migrations.sh`: inventarios de solo lectura por nombre+checksum SHA-256 de repositorio, imagen objetivo (`docker run --entrypoint node` explícito) y `_prisma_migrations` (`psql` dentro del contenedor PostgreSQL); evaluación de tres fuentes con estados `CONSISTENT/PENDING_MIGRATIONS/IMAGE_MISMATCH/MIGRATION_FAILED/SCHEMA_INCONSISTENT/UNVERIFIED`; validación de imagen objetivo vs imagen efectiva de Compose; comparación exacta de nombres, checksums, fallidas, revertidas, duplicadas y orden.
+- [x] `migrate.sh`: captura y restaura el tag objetivo antes/después de `load_env_file`; todas las operaciones (`prisma migrate status`, `prisma migrate deploy`, verificación posterior, restauración) usan explícitamente la imagen objetivo; aborta si la imagen no existe o Compose resuelve otra; exige A=B antes de migrar, cruza inventario con `migrate status`, verifica A=B=C tras migrar y solo escribe `APPLIED=yes`/`STATE=CONSISTENT` tras verificación completa; mantiene compatibilidad standalone y `MIGRATION_IMAGE_TAG`/`UNYX_COMMERCE_IMAGE_TAG`.
+- [x] `deploy.sh`: pasa explícitamente `MIGRATION_IMAGE_TAG` y `UNYX_COMMERCE_IMAGE_TAG`; exige `STATE=CONSISTENT`; el no-op exige esquema consistente y, si el commit ya está desplegado con migraciones pendientes/inconsistencia recuperable, ejecuta respaldo verificado + reconciliación segura (sin SQL manual ni flags extraordinarios); reanudación tardía también exige consistencia; registra `migration_state`, `migrations_expected`, `migrations_applied_count` en `.deployed-version`.
+- [x] Diagnóstico solo lectura en `deploy.sh --check` y `--status`: commit objetivo/desplegado, imagen objetivo/efectiva/en ejecución, migraciones repo/imagen/PostgreSQL, pendientes por nombre, inconsistencias y estado de consistencia; si la imagen objetivo no existe lo reporta sin compilarla.
+- [x] Pruebas de regresión: 12 nuevas (total **38/38** aprobadas): 15→16 con tag nuevo, tag explícito no sobrescrito por `.env`, mismatch repo/imagen, mismatch Compose, commit desplegado con pendiente reconciliado, despliegue sin migraciones nuevas, historial fallido, post-verificación parcial, PostgreSQL inaccesible, historial divergente por checksum, diagnóstico `--status`/`--check`, imagen objetivo ausente; además idempotencia real tras reconciliación y conservación de respaldo/secretos/datos.
+- [ ] Validación Docker/PostgreSQL/VPS real pendiente: daemon Docker y PostgreSQL no disponibles en local; no se conectó al VPS. El administrador debe ejecutar `git pull && bash deploy.sh` para recuperar staging y verificar `PENDING_MIGRATIONS → APPLIED=yes (16/16) → CONSISTENT`, luego `--status` y segunda ejecución no-op.
+- [x] Documentación: `FASE9B_3_CONSISTENCIA_MIGRACIONES.md`, `VALIDACION_FASE9B_3.md`, README, guías de despliegue, BACKLOG y maestro v0.20.
 
 ## Fase 9B.2 — implementado en repositorio/local (2027-01-01)
 

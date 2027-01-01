@@ -23,6 +23,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS_DIR="$ROOT_DIR/infrastructure/scripts"
 # shellcheck source=/dev/null
 . "$SCRIPTS_DIR/_env.sh"
+# shellcheck source=/dev/null
+. "$SCRIPTS_DIR/_migrations.sh"
 
 MODE="deploy"
 ENV_FILE_ARG=""
@@ -43,7 +45,7 @@ Uso:
 Comandos:
   bash deploy.sh                     Despliega/actualiza la versión del repositorio (sin git pull)
   bash deploy.sh --check             Validaciones previas sin modificar servicios
-  bash deploy.sh --status            Estado desplegado, contenedores, healthchecks y último respaldo
+  bash deploy.sh --status            Estado desplegado, consistencia de migraciones, contenedores, healthchecks y último respaldo
   bash deploy.sh --help              Esta ayuda
 
 Opciones:
@@ -57,10 +59,12 @@ Comportamiento:
   - Respalda PostgreSQL, multimedia, privados y configuración de recuperación.
   - Preserva imágenes y Compose anteriores para rollback.
   - Construye backend y frontend secuencialmente; el worker reutiliza la imagen backend.
-  - Aplica solo migraciones Prisma pendientes (sin seed/reset/push) y detiene backend/worker si hay pendientes.
+  - Aplica solo migraciones Prisma pendientes (sin seed/reset/push) usando la imagen backend objetivo de forma determinista; valida consistencia repositorio↔imagen↔PostgreSQL por nombre/checksum y detiene backend/worker solo si hay pendientes.
   - Actualiza solo backend, worker y frontend; conserva PostgreSQL, volúmenes, redes y Traefik.
   - Verifica 4 contenedores healthy, API health/readiness, heartbeat worker y HTTPS frontend/API.
-  - Registra versión solo tras verificaciones obligatorias; logs en logs/deploys.
+  - Registra versión solo tras verificaciones obligatorias (incluida consistencia de migraciones); logs en logs/deploys.
+  - No trata como no-op un commit registrado con migraciones pendientes: ejecuta respaldo verificado y reconciliación segura.
+  - --check/--status son solo lectura e incluyen estado CONSISTENT/PENDING_MIGRATIONS/IMAGE_MISMATCH/MIGRATION_FAILED/SCHEMA_INCONSISTENT/UNVERIFIED.
   - Rollback automático solo si no se aplicaron migraciones nuevas y es seguro.
 
 Variables útiles:
@@ -137,6 +141,7 @@ RESUME_MIGRATIONS_APPLIED=""
 RESUME_RECOVERY_BACKEND_TAG=""
 RESUME_RECOVERY_FRONTEND_TAG=""
 RESUME_PREVIOUS_FAILED_STAGE=""
+RECONCILE_FROM_REGISTERED="false"
 INPROGRESS_STAGE=""
 LOG_FILE=""
 RESULT_WRITTEN="false"
@@ -146,6 +151,21 @@ STAGE_ACTIVE="false"
 DEPLOY_STARTED_AT=""
 DEPLOY_START_EPOCH=0
 EVIDENCE_DIR=""
+MIGRATIONS_EXPECTED_COUNT=""
+MIGRATIONS_APPLIED_COUNT=""
+MIGRATION_STATE=""
+DIAG_STATE="UNVERIFIED"
+DIAG_IMAGE_REF=""
+DIAG_IMAGE_EFFECTIVE=""
+DIAG_IMAGE_AVAILABLE="no"
+DIAG_REPO_COUNT=""
+DIAG_IMAGE_COUNT=""
+DIAG_APPLIED_COUNT=""
+DIAG_PENDING_COUNT=""
+DIAG_PENDING_NAMES=""
+DIAG_DB_AVAILABLE="no"
+DIAG_DETAIL=""
+MIGRATION_ASSESS_TMP=""
 
 # --- Utilidades ---------------------------------------------------------------
 compose() { docker compose --env-file "$ENV_FILE" "$@"; }
@@ -424,6 +444,162 @@ backup_volumes_match() {
   return 0
 }
 
+# --- Diagnóstico de migraciones (solo lectura) --------------------------------
+migration_effective_image_for_tag() {
+  local tag="$1" effective=""
+  [ -n "$tag" ] || return 0
+  effective="$(UNYX_COMMERCE_IMAGE_TAG="$tag" docker compose --env-file "$ENV_FILE" config --images backend 2>/dev/null | head -n 1 | tr -d '\r')"
+  effective="$(printf '%s' "$effective" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  if [ -z "$effective" ]; then
+    effective="$(UNYX_COMMERCE_IMAGE_TAG="$tag" docker compose --env-file "$ENV_FILE" config 2>/dev/null | awk '/^  backend:/{inside=1;next} inside && /^  [A-Za-z0-9_-]+:/{exit} inside && /^[[:space:]]+image:/{print $2; exit}' | tr -d '\r"'"'"'' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  fi
+  printf '%s' "$effective"
+}
+
+resolve_diag_target_image() {
+  local deployed_commit="" deployed_tag=""
+  if [ -f "$PROJECT_DIR/.deployed-version" ]; then
+    deployed_commit="$(sed -n 's/^commit=//p' "$PROJECT_DIR/.deployed-version" | tail -n 1)"
+    deployed_tag="$(sed -n 's/^image_tag=//p' "$PROJECT_DIR/.deployed-version" | tail -n 1)"
+  fi
+  DIAG_IMAGE_REF=""
+  DIAG_IMAGE_AVAILABLE="no"
+  DIAG_IMAGE_EFFECTIVE=""
+  DIAG_DETAIL=""
+  if [ -n "$deployed_commit" ] && [ "$deployed_commit" = "${TARGET_COMMIT:-}" ]; then
+    if [ -z "$deployed_tag" ]; then deployed_tag="${PREVIOUS_TAG:-}"; fi
+    if [ -n "$deployed_tag" ]; then
+      DIAG_IMAGE_REF="${INSTANCE}-backend:${deployed_tag}"
+      if docker image inspect "$DIAG_IMAGE_REF" >/dev/null 2>&1; then
+        DIAG_IMAGE_AVAILABLE="yes"
+        DIAG_IMAGE_EFFECTIVE="$(migration_effective_image_for_tag "$deployed_tag")"
+      else
+        DIAG_DETAIL="La imagen objetivo/desplegada ${DIAG_IMAGE_REF} no existe localmente (no se compila en modo diagnóstico)."
+      fi
+    else
+      DIAG_DETAIL="No hay tag de imagen desplegada registrado para el commit ${TARGET_COMMIT:-unknown}."
+    fi
+  else
+    DIAG_IMAGE_REF="${INSTANCE}-backend:<pendiente-de-build>"
+    DIAG_DETAIL="La imagen objetivo para el commit ${TARGET_COMMIT:-unknown} aún no existe (pendiente de build; no se compila en modo diagnóstico)."
+  fi
+}
+
+assess_migration_state() {
+  local image_ref="$1" image_available="$2"
+  local tmp repo_file image_file db_file eval_file img_ok db_ok
+  tmp="$(mktemp -d)"
+  repo_file="$tmp/repo.txt"
+  image_file="$tmp/image.txt"
+  db_file="$tmp/db.txt"
+  eval_file="$tmp/eval.env"
+  : > "$image_file"
+  : > "$db_file"
+  DIAG_STATE="UNVERIFIED"
+  DIAG_REPO_COUNT=""
+  DIAG_IMAGE_COUNT=""
+  DIAG_APPLIED_COUNT=""
+  DIAG_PENDING_COUNT=""
+  DIAG_PENDING_NAMES=""
+  DIAG_IMAGE_MISSING_NAMES=""
+  DIAG_IMAGE_EXTRA_NAMES=""
+  DIAG_IMAGE_CHECKSUM_MISMATCH=""
+  DIAG_DB_UNKNOWN_NAMES=""
+  DIAG_DB_CHECKSUM_MISMATCH=""
+  DIAG_DB_DUPLICATE_NAMES=""
+  DIAG_FAILED_NAMES=""
+  DIAG_ROLLED_BACK_NAMES=""
+  DIAG_ORDER_ISSUES=""
+  DIAG_DB_AVAILABLE="no"
+  DIAG_IMAGE_AVAILABLE="$image_available"
+  DIAG_IMAGE_REF="$image_ref"
+
+  if ! migration_repo_inventory "$PROJECT_DIR/apps/backend/prisma/migrations" > "$repo_file"; then
+    DIAG_DETAIL="${DIAG_DETAIL:-No fue posible leer las migraciones del repositorio objetivo.}"
+    rm -rf "$tmp"
+    return 0
+  fi
+  img_ok="$image_available"
+  if [ "$img_ok" = "yes" ]; then
+    if ! migration_image_inventory "$image_ref" > "$image_file" 2>/dev/null || [ ! -s "$image_file" ]; then
+      img_ok="no"
+      DIAG_IMAGE_AVAILABLE="no"
+      DIAG_DETAIL="${DIAG_DETAIL:-No fue posible inspeccionar las migraciones de la imagen objetivo $image_ref.}"
+    fi
+  fi
+  db_ok="yes"
+  if ! migration_db_inventory "${INSTANCE}-db" > "$db_file" 2>/dev/null; then
+    db_ok="no"
+    DIAG_DETAIL="${DIAG_DETAIL:-PostgreSQL no accesible para leer _prisma_migrations; estado no verificable.}"
+  fi
+  migration_evaluate "$repo_file" "$image_file" "$img_ok" "$db_file" "$db_ok" > "$eval_file"
+  DIAG_STATE="$(sed -n 's/^STATE=//p' "$eval_file" | tail -n 1)"
+  DIAG_REPO_COUNT="$(sed -n 's/^REPO_COUNT=//p' "$eval_file" | tail -n 1)"
+  DIAG_IMAGE_COUNT="$(sed -n 's/^IMAGE_COUNT=//p' "$eval_file" | tail -n 1)"
+  DIAG_APPLIED_COUNT="$(sed -n 's/^APPLIED_COUNT=//p' "$eval_file" | tail -n 1)"
+  DIAG_PENDING_COUNT="$(sed -n 's/^PENDING_COUNT=//p' "$eval_file" | tail -n 1)"
+  DIAG_PENDING_NAMES="$(sed -n 's/^PENDING_NAMES=//p' "$eval_file" | tail -n 1)"
+  DIAG_IMAGE_MISSING_NAMES="$(sed -n 's/^IMAGE_MISSING_NAMES=//p' "$eval_file" | tail -n 1)"
+  DIAG_IMAGE_EXTRA_NAMES="$(sed -n 's/^IMAGE_EXTRA_NAMES=//p' "$eval_file" | tail -n 1)"
+  DIAG_IMAGE_CHECKSUM_MISMATCH="$(sed -n 's/^IMAGE_CHECKSUM_MISMATCH=//p' "$eval_file" | tail -n 1)"
+  DIAG_DB_UNKNOWN_NAMES="$(sed -n 's/^DB_UNKNOWN_NAMES=//p' "$eval_file" | tail -n 1)"
+  DIAG_DB_CHECKSUM_MISMATCH="$(sed -n 's/^DB_CHECKSUM_MISMATCH=//p' "$eval_file" | tail -n 1)"
+  DIAG_DB_DUPLICATE_NAMES="$(sed -n 's/^DB_DUPLICATE_NAMES=//p' "$eval_file" | tail -n 1)"
+  DIAG_FAILED_NAMES="$(sed -n 's/^FAILED_NAMES=//p' "$eval_file" | tail -n 1)"
+  DIAG_ROLLED_BACK_NAMES="$(sed -n 's/^ROLLED_BACK_NAMES=//p' "$eval_file" | tail -n 1)"
+  DIAG_ORDER_ISSUES="$(sed -n 's/^ORDER_ISSUES=//p' "$eval_file" | tail -n 1)"
+  DIAG_DB_AVAILABLE="$db_ok"
+
+  if [ "$DIAG_IMAGE_AVAILABLE" = "yes" ] && [ -n "$DIAG_IMAGE_EFFECTIVE" ] && [ "$DIAG_IMAGE_EFFECTIVE" != "$DIAG_IMAGE_REF" ]; then
+    DIAG_STATE="IMAGE_MISMATCH"
+    DIAG_DETAIL="La imagen efectiva de Compose (${DIAG_IMAGE_EFFECTIVE}) no coincide con la imagen objetivo (${DIAG_IMAGE_REF})."
+  fi
+  rm -rf "$tmp"
+  return 0
+}
+
+print_migration_diagnostics() {
+  local deployed_commit="" deployed_tag="" deployed_image=""
+  if [ -f "$PROJECT_DIR/.deployed-version" ]; then
+    deployed_commit="$(sed -n 's/^commit=//p' "$PROJECT_DIR/.deployed-version" | tail -n 1)"
+    deployed_tag="$(sed -n 's/^image_tag=//p' "$PROJECT_DIR/.deployed-version" | tail -n 1)"
+  fi
+  deployed_image="${DEPLOYED_BACKEND_IMAGE:-}"
+  echo "--- Diagnóstico de migraciones ---"
+  echo "Commit objetivo: ${TARGET_COMMIT:-unknown}"
+  echo "Commit desplegado: ${PREVIOUS_COMMIT:-${deployed_commit:-unknown}}"
+  echo "Imagen objetivo: ${DIAG_IMAGE_REF:-no determinada} (disponible: ${DIAG_IMAGE_AVAILABLE})"
+  if [ -n "$DIAG_IMAGE_EFFECTIVE" ]; then
+    echo "Imagen efectiva Compose (backend): ${DIAG_IMAGE_EFFECTIVE}"
+  else
+    echo "Imagen efectiva Compose (backend): no determinada"
+  fi
+  echo "Imagen en ejecución backend: ${OLD_BACKEND_IMAGE:-${deployed_image:-desconocida}}"
+  echo "Migraciones esperadas en repositorio: ${DIAG_REPO_COUNT:-?}"
+  if [ "$DIAG_IMAGE_AVAILABLE" = "yes" ]; then
+    echo "Migraciones presentes en imagen objetivo: ${DIAG_IMAGE_COUNT:-?}"
+  else
+    echo "Migraciones presentes en imagen objetivo: NO VERIFICABLE (imagen no disponible)"
+  fi
+  if [ "$DIAG_DB_AVAILABLE" = "yes" ]; then
+    echo "Migraciones aplicadas en PostgreSQL: ${DIAG_APPLIED_COUNT:-?}"
+  else
+    echo "Migraciones aplicadas en PostgreSQL: NO VERIFICABLE"
+  fi
+  echo "Migraciones pendientes (${DIAG_PENDING_COUNT:-?})${DIAG_PENDING_NAMES:+: $DIAG_PENDING_NAMES}"
+  if [ -n "$DIAG_IMAGE_MISSING_NAMES" ]; then echo "  Faltan en imagen: $DIAG_IMAGE_MISSING_NAMES"; fi
+  if [ -n "$DIAG_IMAGE_EXTRA_NAMES" ]; then echo "  Sobran en imagen: $DIAG_IMAGE_EXTRA_NAMES"; fi
+  if [ -n "$DIAG_IMAGE_CHECKSUM_MISMATCH" ]; then echo "  Checksum distinto imagen/repositorio: $DIAG_IMAGE_CHECKSUM_MISMATCH"; fi
+  if [ -n "$DIAG_DB_UNKNOWN_NAMES" ]; then echo "  Aplicadas en BD desconocidas en repositorio: $DIAG_DB_UNKNOWN_NAMES"; fi
+  if [ -n "$DIAG_DB_CHECKSUM_MISMATCH" ]; then echo "  Checksum distinto BD/repositorio: $DIAG_DB_CHECKSUM_MISMATCH"; fi
+  if [ -n "$DIAG_DB_DUPLICATE_NAMES" ]; then echo "  Migraciones duplicadas en BD: $DIAG_DB_DUPLICATE_NAMES"; fi
+  if [ -n "$DIAG_FAILED_NAMES" ]; then echo "  Migraciones fallidas en BD: $DIAG_FAILED_NAMES"; fi
+  if [ -n "$DIAG_ROLLED_BACK_NAMES" ]; then echo "  Migraciones revertidas en BD: $DIAG_ROLLED_BACK_NAMES"; fi
+  if [ -n "$DIAG_ORDER_ISSUES" ]; then echo "  Orden/historial inconsistente: $DIAG_ORDER_ISSUES"; fi
+  if [ -n "$DIAG_DETAIL" ]; then echo "Detalle: $DIAG_DETAIL"; fi
+  echo "Estado de consistencia: ${DIAG_STATE:-UNVERIFIED}"
+}
+
 # --- Preflight solo lectura ---------------------------------------------------
 preflight_checks() {
   local require_prod_auth="${1:-true}"
@@ -528,7 +704,17 @@ run_status() {
   load_env_file "$ENV_FILE" || { echo "ERROR: no fue posible leer $ENV_FILE" >&2; exit 1; }
   APP_ENV="${APP_ENV:-unknown}"
   INSTANCE="${INSTANCE_NAME:-unyx-commerce}"
+  TARGET_COMMIT="${TARGET_COMMIT:-$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
+  if [ -f "$PROJECT_DIR/.deployed-version" ]; then
+    PREVIOUS_COMMIT="$(sed -n 's/^commit=//p' "$PROJECT_DIR/.deployed-version" | tail -n 1)"
+    PREVIOUS_TAG="$(sed -n 's/^image_tag=//p' "$PROJECT_DIR/.deployed-version" | tail -n 1)"
+  fi
+  OLD_BACKEND_IMAGE="$(docker inspect --format '{{.Config.Image}}' "${INSTANCE}-backend" 2>/dev/null || true)"
+  if [ -z "$PREVIOUS_TAG" ] && [ -n "$OLD_BACKEND_IMAGE" ]; then PREVIOUS_TAG="$(infer_image_tag "$OLD_BACKEND_IMAGE")"; fi
+  resolve_diag_target_image
+  assess_migration_state "$DIAG_IMAGE_REF" "$DIAG_IMAGE_AVAILABLE"
   echo "Entorno: $(printf '%s' "$APP_ENV" | tr '[:lower:]' '[:upper:]') ($ENV_FILE)"
+  print_migration_diagnostics
   if [ -f "$PROJECT_DIR/.deployed-version" ]; then
     echo "--- Versión registrada ---"
     sed -E 's/^(api_env|app_env|instance)=.*/\1=<ok>/' "$PROJECT_DIR/.deployed-version"
@@ -589,10 +775,13 @@ run_check() {
   local latest_backup
   latest_backup="$(latest_backup_dir)"
   echo "Último respaldo: ${latest_backup:-ninguno}"
-  if [ "$PREVIOUS_COMMIT" = "$TARGET_COMMIT" ] && all_containers_healthy && verify_internal_health; then
-    echo "Estado: versión objetivo ya desplegada y saludable"
+  resolve_diag_target_image
+  assess_migration_state "$DIAG_IMAGE_REF" "$DIAG_IMAGE_AVAILABLE"
+  print_migration_diagnostics
+  if [ "$PREVIOUS_COMMIT" = "$TARGET_COMMIT" ] && all_containers_healthy && verify_internal_health && [ "$DIAG_STATE" = "CONSISTENT" ]; then
+    echo "Estado: versión objetivo ya desplegada, saludable y con migraciones consistentes"
   else
-    echo "Estado: despliegue pendiente o requiere verificación"
+    echo "Estado: despliegue/reconciliación pendiente o requiere verificación (migraciones: ${DIAG_STATE})"
   fi
   echo "CHECK: OK (sin modificaciones)"
 }
@@ -826,25 +1015,37 @@ stage_migrations() {
   local migration_result="$STATE_DIR/migration-result.env"
   rm -f "$migration_result"
   export UNYX_COMMERCE_IMAGE_TAG="$TARGET_TAG"
-  if ! CONFIRM_MIGRATION=APPLY SKIP_BACKUP=true KEEP_SERVICES_STOPPED=true STOP_APP_SERVICES=true \
+  export MIGRATION_IMAGE_TAG="$TARGET_TAG"
+  if ! MIGRATION_IMAGE_TAG="$TARGET_TAG" UNYX_COMMERCE_IMAGE_TAG="$TARGET_TAG" \
+       CONFIRM_MIGRATION=APPLY SKIP_BACKUP=true KEEP_SERVICES_STOPPED=true STOP_APP_SERVICES=true \
        MIGRATION_RESULT_FILE="$migration_result" ENV_FILE="$ENV_FILE" PROJECT_DIR="$PROJECT_DIR" \
        bash "$SCRIPTS_DIR/migrate.sh"; then
     MIGRATIONS_APPLIED="unknown"
     if [ -f "$migration_result" ]; then
       MIGRATIONS_APPLIED="$(sed -n 's/^APPLIED=//p' "$migration_result" | tail -n 1)"
       [ -n "$MIGRATIONS_APPLIED" ] || MIGRATIONS_APPLIED="unknown"
+      MIGRATION_STATE="$(sed -n 's/^STATE=//p' "$migration_result" | tail -n 1)"
     fi
     FAILED_STAGE="migrations"; DEPLOY_STATE_STATUS="failed"; state_write
     capture_evidence || true
-    fail_deploy "migraciones Prisma fallaron (estado: $MIGRATIONS_APPLIED)" "No se revirtieron migraciones. Backend/worker pueden quedar detenidos. Revisa el log, corrige y reintenta con 'bash deploy.sh' o restaura el respaldo en entorno aislado; no uses migrate reset."
+    fail_deploy "migraciones Prisma fallaron (estado: $MIGRATIONS_APPLIED${MIGRATION_STATE:+, consistencia: $MIGRATION_STATE})" "No se revirtieron migraciones. Backend/worker pueden quedar detenidos. Revisa el log, corrige y reintenta con 'bash deploy.sh' o restaura el respaldo en entorno aislado; no uses migrate reset."
   fi
   if [ -f "$migration_result" ]; then
     MIGRATIONS_APPLIED="$(sed -n 's/^APPLIED=//p' "$migration_result" | tail -n 1)"
     [ -n "$MIGRATIONS_APPLIED" ] || MIGRATIONS_APPLIED="no"
+    MIGRATION_STATE="$(sed -n 's/^STATE=//p' "$migration_result" | tail -n 1)"
+    MIGRATIONS_EXPECTED_COUNT="$(sed -n 's/^EXPECTED_COUNT=//p' "$migration_result" | tail -n 1)"
+    MIGRATIONS_APPLIED_COUNT="$(sed -n 's/^APPLIED_COUNT=//p' "$migration_result" | tail -n 1)"
   else
     MIGRATIONS_APPLIED="no"
+    MIGRATION_STATE="UNVERIFIED"
   fi
-  echo "Migraciones: APPLIED=$MIGRATIONS_APPLIED (sin seed, sin reset, sin db push)"
+  if [ "$MIGRATION_STATE" != "CONSISTENT" ]; then
+    FAILED_STAGE="migrations"; DEPLOY_STATE_STATUS="failed"; state_write
+    capture_evidence || true
+    fail_deploy "migraciones sin verificación consistente (estado: ${MIGRATION_STATE:-UNVERIFIED})" "El despliegue no se registra como exitoso. Ejecuta 'bash deploy.sh --status'; no uses migrate reset ni db push."
+  fi
+  echo "Migraciones: APPLIED=$MIGRATIONS_APPLIED (${MIGRATIONS_APPLIED_COUNT:-?}/${MIGRATIONS_EXPECTED_COUNT:-?}, estado $MIGRATION_STATE; sin seed, sin reset, sin db push)"
   state_write
   stage_ok
 }
@@ -897,6 +1098,9 @@ finalize_success() {
     echo "previous_compose_dir=$PREVIOUS_COMPOSE_DIR"
     echo "recovery_tag=$RECOVERY_TAG"
     echo "migrations_applied=$MIGRATIONS_APPLIED"
+    echo "migration_state=${MIGRATION_STATE:-UNVERIFIED}"
+    echo "migrations_expected=${MIGRATIONS_EXPECTED_COUNT:-}"
+    echo "migrations_applied_count=${MIGRATIONS_APPLIED_COUNT:-}"
     echo "app_env=${APP_ENV:-unknown}"
     echo "instance=$INSTANCE"
     echo "deploy_log=$LOG_FILE"
@@ -1043,22 +1247,49 @@ main_deploy() {
 
   if [ "$LATE_FINALIZE_RESUME" = "true" ]; then
     [ -n "$RECOVERY_TAG" ] || RECOVERY_TAG="$RECOVERY_BACKEND_TAG"
-    echo "Reanudación segura: la versión objetivo ya está desplegada y healthy; se registra sin recrear servicios."
+    DIAG_IMAGE_REF="${INSTANCE}-backend:${TARGET_TAG}"
+    DIAG_IMAGE_AVAILABLE="no"
+    DIAG_IMAGE_EFFECTIVE=""
+    DIAG_DETAIL=""
+    if docker image inspect "$DIAG_IMAGE_REF" >/dev/null 2>&1; then
+      DIAG_IMAGE_AVAILABLE="yes"
+      DIAG_IMAGE_EFFECTIVE="$(migration_effective_image_for_tag "$TARGET_TAG")"
+    else
+      DIAG_DETAIL="La imagen objetivo ${DIAG_IMAGE_REF} no existe localmente; no se puede completar el registro como exitoso."
+    fi
+    assess_migration_state "$DIAG_IMAGE_REF" "$DIAG_IMAGE_AVAILABLE"
+    print_migration_diagnostics
+    if [ "$DIAG_STATE" != "CONSISTENT" ]; then
+      fail_deploy "la versión objetivo figura healthy pero las migraciones no son consistentes (${DIAG_STATE})" "No se registró el despliegue. Ejecuta 'bash deploy.sh --status'; corrige el estado de migraciones (sin migrate reset) y reintenta."
+    fi
+    echo "Reanudación segura: la versión objetivo ya está desplegada, healthy y con migraciones consistentes; se registra sin recrear servicios."
     finalize_success
     finish_log "success_resume"
     exit 0
   fi
 
-  # Si el commit objetivo ya está desplegado, comprobar salud y salir sin cambios.
+  # Si el commit objetivo ya está desplegado, no basta con commit/healthy: exigir consistencia de migraciones.
   if [ "$RESUME_FROM_STATE" != "true" ] && [ "$TARGET_COMMIT" = "$PREVIOUS_COMMIT" ] && all_containers_healthy; then
-    if verify_internal_health && verify_external_health; then
-      echo "No hay cambios pendientes: la versión $TARGET_COMMIT ya está desplegada, healthy y verificada."
-      finish_log "success_noop"
-      exit 0
+    resolve_diag_target_image
+    assess_migration_state "$DIAG_IMAGE_REF" "$DIAG_IMAGE_AVAILABLE"
+    print_migration_diagnostics
+    if [ "$DIAG_STATE" = "CONSISTENT" ]; then
+      if verify_internal_health && verify_external_health; then
+        echo "No hay cambios pendientes: la versión $TARGET_COMMIT ya está desplegada, healthy, verificada y con migraciones consistentes."
+        finish_log "success_noop"
+        exit 0
+      fi
+      fail_deploy "la versión $TARGET_COMMIT ya está desplegada pero falló la verificación de salud" "Revisa 'bash deploy.sh --status' y logs; no se recrearon servicios para no empeorar el estado."
     fi
-    fail_deploy "la versión $TARGET_COMMIT ya está desplegada pero falló la verificación de salud" "Revisa 'bash deploy.sh --status' y logs; no se recrearon servicios para no empeorar el estado."
+    if [ "$DIAG_STATE" = "PENDING_MIGRATIONS" ] || [ "$DIAG_STATE" = "IMAGE_MISMATCH" ] || { [ "$DIAG_STATE" = "UNVERIFIED" ] && [ "$DIAG_DB_AVAILABLE" = "yes" ] && [ "$DIAG_IMAGE_AVAILABLE" = "no" ]; }; then
+      RECONCILE_FROM_REGISTERED="true"
+      echo "ADVERTENCIA: el commit $TARGET_COMMIT figura desplegado pero el estado de migraciones es ${DIAG_STATE}; no se trata como no-op."
+      echo "Se ejecutará respaldo verificado, reconstrucción de la imagen objetivo y reconciliación segura de migraciones (sin seed/reset/db push)."
+    else
+      fail_deploy "consistencia de migraciones no válida para la versión registrada (${DIAG_STATE})" "Ejecuta 'bash deploy.sh --status'; revisa migraciones fallidas/divergentes o conexión a PostgreSQL. No se modificó nada; no uses migrate reset ni db push."
+    fi
   fi
-  if [ "$RESUME_FROM_STATE" != "true" ] && [ "$TARGET_COMMIT" = "$PREVIOUS_COMMIT" ]; then
+  if [ "$RESUME_FROM_STATE" != "true" ] && [ "$TARGET_COMMIT" = "$PREVIOUS_COMMIT" ] && [ "$RECONCILE_FROM_REGISTERED" != "true" ]; then
     fail_deploy "la versión $TARGET_COMMIT figura desplegada pero no todos los contenedores están healthy" "Ejecuta 'bash deploy.sh --status' y revisa logs de contenedores; no se modificó nada."
   fi
 
