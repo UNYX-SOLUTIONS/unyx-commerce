@@ -70,7 +70,7 @@ docker compose --env-file .env.staging up -d
 docker compose --env-file .env.staging ps
 ```
 
-`deploy.sh` encadena respaldo completo, build, migraciones controladas y arranque de backend/worker/frontend. Para producción se debe además:
+Para actualizaciones en el VPS, el punto único de entrada es `bash deploy.sh` en la raíz (Fase 9B.1): encadena validaciones, respaldo verificado, preservación de imágenes/Compose, build secuencial, migraciones Prisma solo pendientes, arranque de backend/worker/frontend sin tocar PostgreSQL y verificaciones internas/externas. Ver `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`. Para producción se debe además:
 
 1. Verificar que Traefik resuelve el certificado TLS y que solo 80/443 están públicos.
 2. Confirmar que PostgreSQL no aparece en `docker compose port postgres` ni en el firewall.

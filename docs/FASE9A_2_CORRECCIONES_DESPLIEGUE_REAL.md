@@ -87,6 +87,8 @@ docker compose --env-file .env.staging run --rm --no-deps -it backend \
 
 ## 7. Secuencia manual de actualización en `/docker/unyx-commerce`
 
+> **Nota Fase 9B.1 (2027-01-01):** esta secuencia se conserva como antecedente manual. El procedimiento vigente es `cd /docker/unyx-commerce && git pull && bash deploy.sh`, que automatiza respaldo verificado, preservación, build, migraciones, healthchecks y recuperación segura; ver `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`.
+>
 > No ejecutar hasta tener acceso autorizado al VPS y respaldo verificado. No tocar Traefik, DNS ni volúmenes desde este procedimiento.
 
 ```bash

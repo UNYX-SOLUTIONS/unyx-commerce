@@ -4,7 +4,9 @@
 
 > **No desplegado.** Documento y archivos preparados. Docker no está disponible en esta máquina; dominios/DNS son propuestas pendientes de autorización. No se modificó el VPS ni DNS.
 >
-> **Actualización Fase 9A.2 (2026-12-31):** correcciones derivadas del primer intento real en staging y secuencia manual de actualización/rollback en `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`; validación Docker/VPS sigue pendiente.
+> **Actualización Fase 9A.2 (2026-12-31):** correcciones derivadas del primer intento real en staging y secuencia manual de actualización/rollback en `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`.
+>
+> **Actualización Fase 9B.1 (2027-01-01):** la actualización habitual en staging se reduce a `cd /docker/unyx-commerce && git pull && bash deploy.sh`; el script automatiza respaldo, verificación, build, migraciones, healthchecks y rollback seguro. Ver `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`. La validación real con daemon Docker/VPS sigue pendiente (daemon Docker no disponible en la máquina local).
 
 ## 1. Separación de entornos
 
@@ -29,6 +31,8 @@ No crear registros DNS sin autorización. Variables:
 - **Producción (solo preparado, no desplegar):** dominios definidos en `.env.production.example`; requieren aprobación separada.
 
 ## 3. Procedimiento de despliegue staging (a ejecutar en host/VPS con Docker autorizado)
+
+> **Instalación existente:** para actualizaciones posteriores use `cd /docker/unyx-commerce && git pull && bash deploy.sh` (Fase 9B.1). El flujo manual siguiente corresponde al primer aprovisionamiento.
 
 ```bash
 # Verificar colisiones y Traefik existente antes de tocar nada

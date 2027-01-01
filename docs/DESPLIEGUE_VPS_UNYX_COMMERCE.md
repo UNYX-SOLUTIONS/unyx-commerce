@@ -2,7 +2,7 @@
 
 **Fecha:** 2026-12-31  
 **Referencias:** documento maestro v0.16, Fases 9A/9A.1/9A.2, `unyx-storage` (S08) y convenciones Barbosa/UNYX Storage.  
-**Estado:** **Correcciones 9A.2 implementadas en repositorio; validación Docker/VPS real pendiente.** Se realizó un intento real en `/docker/unyx-commerce` con incidentes (worker `CORS_ORIGIN`, plantillas Bash, Corepack, bootstrap/login 401) corregidos en repositorio. No se declaró validación Docker real; no tocar DNS/Traefik/producción sin autorización. **Se requiere conciliar el `docker-compose.yml` local del VPS y autorización explícita antes de actualizar.** Ver `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md`.
+**Estado:** **Fase 9B.1 implementada en repositorio: actualización habitual `cd /docker/unyx-commerce && git pull && bash deploy.sh`.** En staging el VPS opera con 4 contenedores healthy, commit previo `4dd295b`, imagen `dev-latest`, respaldo verificado y SUPER_ADMIN existente. La ejecución real de `deploy.sh` contra el VPS queda para el operador (este entorno no se conecta al VPS y el daemon Docker local no está disponible). No tocar DNS/Traefik/producción/volúmenes sin autorización. Ver `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md` y `docs/FASE9A_2_CORRECCIONES_DESPLIEGUE_REAL.md` (antecedente).
 
 ## 1. Resumen de auditoría previa
 
@@ -142,8 +142,22 @@ curl -fsSI https://dev.commerce.unyxsolutions.com/
 
 ## 5. Procedimiento de actualización (Git) y rollback
 
-- Usar `infrastructure/scripts/update-git.sh` (ver `docs/INSTALACION_Y_ACTUALIZACIONES.md`). Requiere `CONFIRM_UPDATE=APPLY`, árbol Git sin cambios locales versionados, respaldo previo, `git fetch/pull --ff-only`, nueva etiqueta de imagen, build, migraciones controladas, `up -d` sin `down -v`, verificación de salud y registro `.deployed-version`.
-- Rollback de aplicación: fijar `UNYX_COMMERCE_IMAGE_TAG=<tag-anterior>` en `.env` y `docker compose --env-file ... up -d --no-build`; **no revierte migraciones**; si el esquema es incompatible, restaurar respaldo verificado en base/entorno aislado (ver `docs/INSTALACION_Y_ACTUALIZACIONES.md`).
+Procedimiento habitual (Fase 9B.1; ver `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`):
+
+```bash
+cd /docker/unyx-commerce
+git pull
+bash deploy.sh
+```
+
+- `deploy.sh` (raíz) no hace `git pull`; usa `.env.staging` por defecto (`--env`/`--env-file` para otro entorno), exige árbol Git limpio y valida sin mostrar secretos.
+- Ejecuta: validaciones → respaldo completo → verificación de respaldo (SHA-256, catálogo PostgreSQL, tar y volúmenes reales) → preservación de imágenes y Compose anterior → build secuencial backend/frontend → migraciones Prisma solo pendientes (sin seed/bootstrap/reset/push) → actualización únicamente de backend/worker/frontend → healthchecks de 4 contenedores/API/worker → HTTPS frontend/API → registro de versión.
+- Staging no pide confirmaciones interactivas. Producción requiere `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`.
+- Ante fallo temprano no modifica servicios; ante fallo de build mantiene la versión previa; ante fallo de migración detiene y conserva evidencias; ante fallo de arranque hace rollback automático solo si no hubo migraciones nuevas. Nunca revierte migraciones ni restaura bases automáticamente.
+- Comandos auxiliares: `bash deploy.sh --check`, `bash deploy.sh --status`, `bash deploy.sh --help`.
+- Estado local `.deploy/` (`deploy.lock`, `in-progress.env`, `releases/prev-*`, `failures/`) y logs `logs/deploys/` con duración, commits, etiquetas, respaldo y resultado (sin secretos).
+- `update-git.sh` se mantiene por compatibilidad, pero el procedimiento vigente es `bash deploy.sh`.
+- Rollback de aplicación manual: usar el Compose preservado en `.deploy/releases/prev-*/` con `UNYX_COMMERCE_IMAGE_TAG=<tag-anterior>` y `up -d --no-deps --no-build`; **no revierte migraciones**; si el esquema es incompatible, restaurar respaldo verificado en base/entorno aislado (ver `docs/INSTALACION_Y_ACTUALIZACIONES.md`).
 - Nunca usar `docker compose down -v`, `docker system prune` global ni borrar volúmenes.
 
 ## 6. Preparación Pao Barzallo para staging

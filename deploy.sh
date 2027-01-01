@@ -127,6 +127,16 @@ OLD_FRONTEND_IMAGE=""
 BACKUP_DIR=""
 MIGRATIONS_APPLIED="no"
 RESUME_FROM_STATE="false"
+LATE_FINALIZE_RESUME="false"
+RESUME_TARGET_TAG=""
+RESUME_BACKUP_DIR=""
+RESUME_PREVIOUS_COMMIT=""
+RESUME_PREVIOUS_TAG=""
+RESUME_PREVIOUS_COMPOSE_DIR=""
+RESUME_MIGRATIONS_APPLIED=""
+RESUME_RECOVERY_BACKEND_TAG=""
+RESUME_RECOVERY_FRONTEND_TAG=""
+RESUME_PREVIOUS_FAILED_STAGE=""
 INPROGRESS_STAGE=""
 LOG_FILE=""
 RESULT_WRITTEN="false"
@@ -298,6 +308,19 @@ all_containers_healthy() {
   return 0
 }
 
+target_images_running() {
+  local tag="$1"
+  [ -n "$tag" ] || return 1
+  local backend_image worker_image frontend_image
+  backend_image="$(docker inspect --format '{{.Config.Image}}' "${INSTANCE}-backend" 2>/dev/null || true)"
+  worker_image="$(docker inspect --format '{{.Config.Image}}' "${INSTANCE}-worker" 2>/dev/null || true)"
+  frontend_image="$(docker inspect --format '{{.Config.Image}}' "${INSTANCE}-frontend" 2>/dev/null || true)"
+  [ "$backend_image" = "${INSTANCE}-backend:${tag}" ] || return 1
+  [ "$worker_image" = "${INSTANCE}-backend:${tag}" ] || return 1
+  [ "$frontend_image" = "${INSTANCE}-frontend:${tag}" ] || return 1
+  return 0
+}
+
 wait_all_healthy() {
   local timeout="${1:-${HEALTH_TIMEOUT_SECONDS:-120}}"
   local poll="${HEALTH_POLL_SECONDS:-2}"
@@ -384,6 +407,23 @@ latest_backup_dir() {
   ls -1dt "$root"/full_* 2>/dev/null | head -n 1 || true
 }
 
+backup_volumes_match() {
+  local dir="$1"
+  [ -n "$dir" ] && [ -f "$dir/manifest.txt" ] && [ -f "$dir/recovery/volumes.txt" ] || return 1
+  local expected_pg="${POSTGRES_VOLUME:-$INSTANCE-postgres-data}"
+  local expected_up="${UPLOADS_VOLUME:-$INSTANCE-uploads-data}"
+  local expected_pr="${PRIVATE_VOLUME:-$INSTANCE-private-uploads-data}"
+  local actual_pg actual_up actual_pr vol
+  actual_pg="$(sed -n 's/^postgres_volume=//p' "$dir/manifest.txt" | tail -n 1)"
+  actual_up="$(sed -n 's/^uploads_volume=//p' "$dir/manifest.txt" | tail -n 1)"
+  actual_pr="$(sed -n 's/^private_uploads_volume=//p' "$dir/manifest.txt" | tail -n 1)"
+  [ "$actual_pg" = "$expected_pg" ] && [ "$actual_up" = "$expected_up" ] && [ "$actual_pr" = "$expected_pr" ] || return 1
+  for vol in "$expected_pg" "$expected_up" "$expected_pr"; do
+    grep -qx -- "$vol" "$dir/recovery/volumes.txt" 2>/dev/null || return 1
+  done
+  return 0
+}
+
 # --- Preflight solo lectura ---------------------------------------------------
 preflight_checks() {
   local require_prod_auth="${1:-true}"
@@ -391,6 +431,7 @@ preflight_checks() {
   for bin in docker git curl; do
     command -v "$bin" >/dev/null 2>&1 || { echo "ERROR: falta comando requerido: $bin" >&2; return 1; }
   done
+  docker info >/dev/null 2>&1 || { echo "ERROR: el daemon de Docker no está disponible" >&2; return 1; }
   docker compose version >/dev/null 2>&1 || { echo "ERROR: Docker Compose v2 no está disponible" >&2; return 1; }
   if [ "$MODE" = "deploy" ]; then
     command -v flock >/dev/null 2>&1 || { echo "ERROR: falta flock para evitar despliegues simultáneos" >&2; return 1; }
@@ -425,6 +466,17 @@ preflight_checks() {
   if [ -f "$PROJECT_DIR/.deployed-version" ]; then
     PREVIOUS_COMMIT="$(sed -n 's/^commit=//p' "$PROJECT_DIR/.deployed-version" | tail -n 1)"
     PREVIOUS_TAG="$(sed -n 's/^image_tag=//p' "$PROJECT_DIR/.deployed-version" | tail -n 1)"
+  fi
+  if [ -z "$PREVIOUS_COMMIT" ]; then
+    local latest_backup_candidate manifest_commit
+    latest_backup_candidate="$(latest_backup_dir)"
+    if [ -n "$latest_backup_candidate" ] && [ -f "$latest_backup_candidate/manifest.txt" ]; then
+      manifest_commit="$(sed -n 's/^git_commit=//p' "$latest_backup_candidate/manifest.txt" | tail -n 1)"
+      if [ -n "$manifest_commit" ] && [ "$manifest_commit" != "unknown" ] && git -C "$PROJECT_DIR" cat-file -e "${manifest_commit}^{commit}" 2>/dev/null; then
+        PREVIOUS_COMMIT="$manifest_commit"
+        echo "Versión anterior detectada desde el último respaldo verificado: $PREVIOUS_COMMIT"
+      fi
+    fi
   fi
   local running_backend_image running_frontend_image
   running_backend_image="$(docker inspect --format '{{.Config.Image}}' "${INSTANCE}-backend" 2>/dev/null || true)"
@@ -627,20 +679,28 @@ stage_preflight() {
 
 stage_backup() {
   stage_begin "02" "Respaldo completo"
+  local rejected_backup=""
   if [ "$RESUME_FROM_STATE" = "true" ] && [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR" ]; then
-    echo "Reanudando: reutilizando respaldo existente $BACKUP_DIR"
-    stage_ok
-    return 0
+    if [ "$RESUME_PREVIOUS_FAILED_STAGE" != "verify_backup" ] \
+      && bash "$SCRIPTS_DIR/verify-backup.sh" "$BACKUP_DIR" >/dev/null 2>&1 \
+      && backup_volumes_match "$BACKUP_DIR"; then
+      echo "Reanudando: reutilizando respaldo existente verificado $BACKUP_DIR"
+      stage_ok
+      return 0
+    fi
+    rejected_backup="$BACKUP_DIR"
+    echo "El respaldo previo de la reanudación no superó la verificación; se generará uno nuevo."
+    BACKUP_DIR=""
   fi
   local latest latest_commit latest_epoch now_epoch window_seconds reuse=false
   latest="$(latest_backup_dir)"
   window_seconds=$(( ${BACKUP_REUSE_MINUTES:-15} * 60 ))
-  if [ -n "$latest" ] && [ -f "$latest/manifest.txt" ]; then
+  if [ -n "$latest" ] && [ "$latest" != "$rejected_backup" ] && [ -f "$latest/manifest.txt" ]; then
     latest_commit="$(sed -n 's/^git_commit=//p' "$latest/manifest.txt" | tail -n 1)"
     latest_epoch="$(stat -c %Y "$latest" 2>/dev/null || echo 0)"
     now_epoch="$(date +%s)"
     if [ "$latest_commit" = "$TARGET_COMMIT" ] && [ "$latest_epoch" -gt 0 ] && [ $((now_epoch - latest_epoch)) -le "$window_seconds" ]; then
-      if bash "$SCRIPTS_DIR/verify-backup.sh" "$latest" >/dev/null 2>&1; then
+      if bash "$SCRIPTS_DIR/verify-backup.sh" "$latest" >/dev/null 2>&1 && backup_volumes_match "$latest"; then
         BACKUP_DIR="$latest"
         reuse=true
         echo "Respaldo reciente verificado para el mismo commit reutilizado (evita duplicado): $BACKUP_DIR"
@@ -666,11 +726,32 @@ stage_verify_backup() {
   stage_begin "03" "Verificación de respaldo"
   [ -n "$BACKUP_DIR" ] || { FAILED_STAGE="verify_backup"; fail_deploy "no hay respaldo que verificar" "Ejecuta backup-full.sh y verify-backup.sh manualmente."; }
   bash "$SCRIPTS_DIR/verify-backup.sh" "$BACKUP_DIR" || { FAILED_STAGE="verify_backup"; fail_deploy "verificación de respaldo falló" "No continúes. Conserva la evidencia y genera un respaldo íntegro; no se modificaron servicios."; }
+  local expected_pg="${POSTGRES_VOLUME:-$INSTANCE-postgres-data}"
+  local expected_up="${UPLOADS_VOLUME:-$INSTANCE-uploads-data}"
+  local expected_pr="${PRIVATE_VOLUME:-$INSTANCE-private-uploads-data}"
+  local manifest="$BACKUP_DIR/manifest.txt"
+  local actual_pg actual_up actual_pr
+  actual_pg="$(sed -n 's/^postgres_volume=//p' "$manifest" | tail -n 1)"
+  actual_up="$(sed -n 's/^uploads_volume=//p' "$manifest" | tail -n 1)"
+  actual_pr="$(sed -n 's/^private_uploads_volume=//p' "$manifest" | tail -n 1)"
+  if [ "$actual_pg" != "$expected_pg" ] || [ "$actual_up" != "$expected_up" ] || [ "$actual_pr" != "$expected_pr" ]; then
+    FAILED_STAGE="verify_backup"
+    fail_deploy "el respaldo no corresponde a los volúmenes persistentes reales configurados" "No continúes. Verifica POSTGRES_VOLUME/UPLOADS_VOLUME/PRIVATE_VOLUME y genera un respaldo de los volúmenes reales."
+  fi
+  local vol_file="$BACKUP_DIR/recovery/volumes.txt" vol
+  for vol in "$expected_pg" "$expected_up" "$expected_pr"; do
+    grep -qx -- "$vol" "$vol_file" 2>/dev/null || {
+      FAILED_STAGE="verify_backup"
+      fail_deploy "recovery/volumes.txt no contiene el volumen real $vol" "No continúes. Regenera el respaldo con los volúmenes persistentes reales."
+    }
+  done
+  echo "Volúmenes respaldados confirmados: $expected_pg, $expected_up, $expected_pr"
   stage_ok
 }
 
 stage_preserve_images() {
   stage_begin "04" "Preservación de imágenes"
+  state_write
   RECOVERY_TAG="rollback-$(safe_id "${TARGET_COMMIT}")-$(date -u +%Y%m%dT%H%M%SZ)"
   local backend_img="${OLD_BACKEND_IMAGE:-${INSTANCE}-backend:${PREVIOUS_TAG:-latest}}"
   local frontend_img="${OLD_FRONTEND_IMAGE:-${INSTANCE}-frontend:${PREVIOUS_TAG:-latest}}"
@@ -711,6 +792,7 @@ stage_preserve_images() {
 
 stage_build_backend() {
   stage_begin "05" "Build backend"
+  state_write
   export UNYX_COMMERCE_IMAGE_TAG="$TARGET_TAG"
   compose build backend || {
     FAILED_STAGE="build_backend"; DEPLOY_STATE_STATUS="failed"; state_write
@@ -721,6 +803,7 @@ stage_build_backend() {
 
 stage_build_frontend() {
   stage_begin "06" "Build frontend"
+  state_write
   export UNYX_COMMERCE_IMAGE_TAG="$TARGET_TAG"
   compose build frontend || {
     FAILED_STAGE="build_frontend"; DEPLOY_STATE_STATUS="failed"; state_write
@@ -731,6 +814,7 @@ stage_build_frontend() {
 
 stage_migrations() {
   stage_begin "07" "Migraciones Prisma"
+  state_write
   local db_wait="${DB_HEALTH_TIMEOUT_SECONDS:-60}" elapsed=0
   while [ "$elapsed" -le "$db_wait" ]; do
     [ "$(container_health "${INSTANCE}-db")" = "healthy" ] && break
@@ -767,6 +851,7 @@ stage_migrations() {
 
 stage_services() {
   stage_begin "08" "Actualización servicios"
+  state_write
   export UNYX_COMMERCE_IMAGE_TAG="$TARGET_TAG"
   if ! compose up -d --no-deps backend worker frontend; then
     handle_startup_failure "no fue posible actualizar backend/worker/frontend"
@@ -777,6 +862,7 @@ stage_services() {
 
 stage_healthchecks() {
   stage_begin "09" "Healthchecks"
+  state_write
   if ! wait_all_healthy "${HEALTH_TIMEOUT_SECONDS:-120}"; then
     handle_startup_failure "servicios no alcanzaron healthy en el tiempo configurado"
   fi
@@ -790,6 +876,7 @@ stage_healthchecks() {
 
 stage_external() {
   stage_begin "10" "Verificación externa"
+  state_write
   if ! verify_external_health; then
     handle_startup_failure "verificación HTTPS externa de frontend/API falló"
   fi
@@ -864,6 +951,7 @@ main_deploy() {
   # Estado incompleto previo: decidir reanudación segura o bloqueo.
   if [ -f "$INPROGRESS_FILE" ]; then
     local s_commit s_status s_stage s_failed s_tag s_backup s_migr s_prev_commit s_prev_tag s_prev_compose
+    local s_recovery_backend s_recovery_frontend
     s_commit="$(state_get TARGET_COMMIT)"
     s_status="$(state_get STATUS)"
     s_stage="$(state_get STAGE)"
@@ -874,6 +962,8 @@ main_deploy() {
     s_prev_commit="$(state_get PREVIOUS_COMMIT)"
     s_prev_tag="$(state_get PREVIOUS_TAG)"
     s_prev_compose="$(state_get PREVIOUS_COMPOSE_DIR)"
+    s_recovery_backend="$(state_get RECOVERY_BACKEND_TAG)"
+    s_recovery_frontend="$(state_get RECOVERY_FRONTEND_TAG)"
     local current_commit
     current_commit="$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     if [ "$current_commit" != "$s_commit" ]; then
@@ -882,31 +972,66 @@ main_deploy() {
     local s_stage_num
     s_stage_num=$((10#${s_stage:-0}))
     if [ "$s_status" = "in_progress" ] && [ "$s_stage_num" -ge 7 ]; then
-      fail_deploy "existe un despliegue incompleto en etapa ${s_stage} que requiere recuperación" "Ejecuta 'bash deploy.sh --status'; si hay migraciones aplicadas no reinicies a ciegas. Sigue las instrucciones de recuperación del log."
-    fi
-    case "${s_failed:-}" in
-      ""|backup|verify_backup|preserve|build_backend|build_frontend)
-        if [ "$s_status" = "failed" ] && [ "$s_stage_num" -ge 7 ]; then
-          fail_deploy "el despliegue anterior falló en etapa ${s_stage}; no se reanuda automáticamente por seguridad" "Revisa 'bash deploy.sh --status', el log y las evidencias; corrige la causa y aplica recuperación o reintento seguro."
-        fi
+      # Si el proceso se interrumpió cuando la versión objetivo ya estaba arriba y saludable,
+      # se completa el registro sin recrear contenedores ni tocar datos.
+      load_env_file "$ENV_FILE" >/dev/null 2>&1 || true
+      INSTANCE="${INSTANCE_NAME:-unyx-commerce}"
+      if target_images_running "$s_tag" && all_containers_healthy && verify_internal_health && verify_external_health; then
         RESUME_FROM_STATE="true"
-        TARGET_TAG="$s_tag"
-        BACKUP_DIR="$s_backup"
-        PREVIOUS_COMMIT="${s_prev_commit:-$PREVIOUS_COMMIT}"
-        PREVIOUS_TAG="${s_prev_tag:-$PREVIOUS_TAG}"
-        PREVIOUS_COMPOSE_DIR="${s_prev_compose:-$PREVIOUS_COMPOSE_DIR}"
-        PREVIOUS_COMPOSE_FILE="$PREVIOUS_COMPOSE_DIR/docker-compose.yml"
-        MIGRATIONS_APPLIED="${s_migr:-no}"
-        FAILED_STAGE=""
-        echo "Despliegue incompleto detectado en etapa temprana (${s_stage:-?}); se reanudará de forma segura con tag ${TARGET_TAG:-nuevo}."
-        ;;
-      *)
-        fail_deploy "el despliegue anterior falló en '${s_failed}' (etapa ${s_stage:-?})" "Ejecuta 'bash deploy.sh --status'; revisa el log/evidencias. No se reanuda automáticamente después de migraciones/arranque."
-        ;;
-    esac
+        LATE_FINALIZE_RESUME="true"
+        RESUME_TARGET_TAG="$s_tag"
+        RESUME_BACKUP_DIR="$s_backup"
+        RESUME_PREVIOUS_COMMIT="$s_prev_commit"
+        RESUME_PREVIOUS_TAG="$s_prev_tag"
+        RESUME_PREVIOUS_COMPOSE_DIR="$s_prev_compose"
+        RESUME_MIGRATIONS_APPLIED="${s_migr:-unknown}"
+        RESUME_RECOVERY_BACKEND_TAG="$s_recovery_backend"
+        RESUME_RECOVERY_FRONTEND_TAG="$s_recovery_frontend"
+        echo "Despliegue incompleto detectado en etapa ${s_stage}, pero la versión objetivo ya está desplegada y saludable; se completará el registro de forma segura."
+      else
+        fail_deploy "existe un despliegue incompleto en etapa ${s_stage} que requiere recuperación" "Ejecuta 'bash deploy.sh --status'; si hay migraciones aplicadas no reinicies a ciegas. Sigue las instrucciones de recuperación del log."
+      fi
+    else
+      case "${s_failed:-}" in
+        ""|backup|verify_backup|preserve|build_backend|build_frontend)
+          if [ "$s_status" = "failed" ] && [ "$s_stage_num" -ge 7 ]; then
+            fail_deploy "el despliegue anterior falló en etapa ${s_stage}; no se reanuda automáticamente por seguridad" "Revisa 'bash deploy.sh --status', el log y las evidencias; corrige la causa y aplica recuperación o reintento seguro."
+          fi
+          RESUME_FROM_STATE="true"
+          RESUME_TARGET_TAG="$s_tag"
+          RESUME_BACKUP_DIR="$s_backup"
+          RESUME_PREVIOUS_COMMIT="$s_prev_commit"
+          RESUME_PREVIOUS_TAG="$s_prev_tag"
+          RESUME_PREVIOUS_COMPOSE_DIR="$s_prev_compose"
+          RESUME_MIGRATIONS_APPLIED="${s_migr:-no}"
+          RESUME_RECOVERY_BACKEND_TAG="$s_recovery_backend"
+          RESUME_RECOVERY_FRONTEND_TAG="$s_recovery_frontend"
+          RESUME_PREVIOUS_FAILED_STAGE="${s_failed:-}"
+          echo "Despliegue incompleto detectado en etapa temprana (${s_stage:-?}); se reanudará de forma segura con tag ${s_tag:-nuevo}."
+          ;;
+        *)
+          fail_deploy "el despliegue anterior falló en '${s_failed}' (etapa ${s_stage:-?})" "Ejecuta 'bash deploy.sh --status'; revisa el log/evidencias; no se reanuda automáticamente después de migraciones/arranque."
+          ;;
+      esac
+    fi
   fi
 
   stage_preflight
+
+  if [ "$RESUME_FROM_STATE" = "true" ]; then
+    [ -n "$RESUME_TARGET_TAG" ] && TARGET_TAG="$RESUME_TARGET_TAG"
+    [ -n "$RESUME_BACKUP_DIR" ] && BACKUP_DIR="$RESUME_BACKUP_DIR"
+    [ -n "$RESUME_PREVIOUS_COMMIT" ] && PREVIOUS_COMMIT="$RESUME_PREVIOUS_COMMIT"
+    [ -n "$RESUME_PREVIOUS_TAG" ] && PREVIOUS_TAG="$RESUME_PREVIOUS_TAG"
+    if [ -n "$RESUME_PREVIOUS_COMPOSE_DIR" ]; then
+      PREVIOUS_COMPOSE_DIR="$RESUME_PREVIOUS_COMPOSE_DIR"
+      PREVIOUS_COMPOSE_FILE="$PREVIOUS_COMPOSE_DIR/docker-compose.yml"
+    fi
+    [ -n "$RESUME_MIGRATIONS_APPLIED" ] && MIGRATIONS_APPLIED="$RESUME_MIGRATIONS_APPLIED"
+    [ -n "$RESUME_RECOVERY_BACKEND_TAG" ] && RECOVERY_BACKEND_TAG="$RESUME_RECOVERY_BACKEND_TAG"
+    [ -n "$RESUME_RECOVERY_FRONTEND_TAG" ] && RECOVERY_FRONTEND_TAG="$RESUME_RECOVERY_FRONTEND_TAG"
+    FAILED_STAGE=""
+  fi
 
   echo ""
   echo "UNYX COMMERCE — DEPLOY"
@@ -915,6 +1040,14 @@ main_deploy() {
   echo "Versión anterior: ${PREVIOUS_COMMIT:-unknown} (tag: ${PREVIOUS_TAG:-unknown})"
   echo "Nueva versión: $TARGET_COMMIT"
   echo ""
+
+  if [ "$LATE_FINALIZE_RESUME" = "true" ]; then
+    [ -n "$RECOVERY_TAG" ] || RECOVERY_TAG="$RECOVERY_BACKEND_TAG"
+    echo "Reanudación segura: la versión objetivo ya está desplegada y healthy; se registra sin recrear servicios."
+    finalize_success
+    finish_log "success_resume"
+    exit 0
+  fi
 
   # Si el commit objetivo ya está desplegado, comprobar salud y salir sin cambios.
   if [ "$RESUME_FROM_STATE" != "true" ] && [ "$TARGET_COMMIT" = "$PREVIOUS_COMMIT" ] && all_containers_healthy; then

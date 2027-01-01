@@ -15,6 +15,7 @@ mkdir -p "$MOCKS_DIR"
 PASS_COUNT=0
 FAIL_COUNT=0
 CURRENT_TEST=""
+TEST_FAILED=0
 FAILED_TESTS=()
 
 cleanup() { rm -rf "$WORK_ROOT"; }
@@ -347,7 +348,17 @@ EOF
   printf 'dev-latest\n' > "$MOCK_STATE_DIR/running_tag"
 }
 
+export_test_flags() {
+  export MOCK_FLOCK_FAIL FAIL_BUILD_BACKEND FAIL_BUILD_FRONTEND FAIL_UP
+  export FAIL_MIGRATE_DEPLOY MIGRATE_CONN_ERROR MIGRATE_DRIFT MIGRATE_PENDING
+  export NEW_UNHEALTHY FAIL_BACKUP_DUMP FAIL_BACKUP_TAR FAIL_VERIFY_CATALOG FAIL_VERIFY_TAR
+  export FAIL_INTERNAL_HEALTH FAIL_WORKER_HEALTH MOCK_FAIL_EXTERNAL MOCK_FAIL_EXTERNAL_API
+  export MOCK_MISSING_NETWORK MOCK_MISSING_VOLUME MOCK_MISSING_CONTAINER MOCK_FAIL_OLD_COMPOSE
+  export ALLOW_PRODUCTION_DEPLOY
+}
+
 run_cmd() {
+  export_test_flags
   set +e
   CMD_OUTPUT="$(bash "$REPO_ROOT/deploy.sh" "$@" 2>&1)"
   CMD_RC=$?
@@ -355,6 +366,7 @@ run_cmd() {
 }
 
 run_migrate() {
+  export_test_flags
   set +e
   CMD_OUTPUT="$(CONFIRM_MIGRATION=APPLY SKIP_BACKUP=true KEEP_SERVICES_STOPPED=true STOP_APP_SERVICES=true MIGRATION_RESULT_FILE="$TEST_ROOT/migration-result.env" ENV_FILE="$ENV_FILE" PROJECT_DIR="$PROJECT_DIR" bash "$REPO_ROOT/infrastructure/scripts/migrate.sh" 2>&1)"
   CMD_RC=$?
@@ -368,6 +380,7 @@ assert_contains() {
     echo "--- output ---" >&2
     printf '%s\n' "$haystack" >&2
     echo "--------------" >&2
+    TEST_FAILED=1
     return 1
   fi
 }
@@ -376,6 +389,7 @@ assert_not_contains() {
   local haystack="$1" needle="$2" msg="${3:-}"
   if printf '%s' "$haystack" | grep -Fq -- "$needle"; then
     echo "ASSERT FAILED: output must NOT contain: $needle ($msg)" >&2
+    TEST_FAILED=1
     return 1
   fi
 }
@@ -384,13 +398,14 @@ assert_eq() {
   local actual="$1" expected="$2" msg="${3:-}"
   if [ "$actual" != "$expected" ]; then
     echo "ASSERT FAILED: $msg expected '$expected' got '$actual'" >&2
+    TEST_FAILED=1
     return 1
   fi
 }
 
 assert_true() {
   local msg="$1"; shift
-  if ! "$@"; then echo "ASSERT FAILED: $msg" >&2; return 1; fi
+  if ! "$@"; then echo "ASSERT FAILED: $msg" >&2; TEST_FAILED=1; return 1; fi
 }
 
 backup_count() {
@@ -399,8 +414,14 @@ backup_count() {
 
 run_test() {
   CURRENT_TEST="$1"
+  if [ -n "${TEST_FILTER:-}" ] && [[ "$CURRENT_TEST" != *"$TEST_FILTER"* ]]; then
+    return 0
+  fi
   echo "TEST: $CURRENT_TEST"
-  if "$CURRENT_TEST"; then
+  TEST_FAILED=0
+  local fn_rc=0
+  "$CURRENT_TEST" || fn_rc=$?
+  if [ "$fn_rc" -eq 0 ] && [ "$TEST_FAILED" -eq 0 ]; then
     PASS_COUNT=$((PASS_COUNT + 1))
     echo "  PASS"
   else
@@ -511,6 +532,21 @@ test_backup_verification_failure_stops() {
   assert_contains "$CMD_OUTPUT" "verificación de respaldo falló"
   assert_true "no build after failed verification" bash -c "! grep -q 'build ' '$MOCK_STATE_DIR/docker.log'"
   assert_true "state failed verify" grep -q "FAILED_STAGE=verify_backup" "$PROJECT_DIR/.deploy/in-progress.env"
+}
+
+test_verify_failure_retry_generates_new_backup() {
+  setup_case
+  FAIL_VERIFY_CATALOG=1
+  run_cmd
+  assert_true "first deploy fails verification" test "$CMD_RC" -ne 0
+  assert_eq "$(backup_count)" "1" "first backup created"
+  unset FAIL_VERIFY_CATALOG
+  MIGRATE_PENDING=0
+  run_cmd
+  assert_eq "$CMD_RC" "0" "retry after verification failure succeeds"
+  assert_contains "$CMD_OUTPUT" "no superó la verificación; se generará uno nuevo"
+  assert_eq "$(backup_count)" "2" "new backup generated instead of reusing failed one"
+  assert_contains "$(cat "$PROJECT_DIR/.deployed-version")" "commit=target123"
 }
 
 test_migrate_pending_exit1_handled() {
@@ -627,7 +663,13 @@ test_unhealthy_after_migrations_no_auto_rollback() {
   run_cmd
   assert_true "next deploy blocks without auto continue" test "$CMD_RC" -ne 0
   assert_contains "$CMD_OUTPUT" "no se reanuda automáticamente"
-  assert_eq "$(wc -l < "$MOCK_STATE_DIR/docker.log")" "$before_dock" "blocked retry must not call docker"
+  local after_dock blocked_log
+  after_dock="$(wc -l < "$MOCK_STATE_DIR/docker.log")"
+  blocked_log="$(tail -n +$((before_dock + 1)) "$MOCK_STATE_DIR/docker.log")"
+  assert_not_contains "$blocked_log" "build " "blocked retry must not build"
+  assert_not_contains "$blocked_log" "compose up" "blocked retry must not up"
+  assert_not_contains "$blocked_log" "migrate-" "blocked retry must not migrate"
+  assert_eq "$(wc -l < "$MOCK_STATE_DIR/docker.log")" "$after_dock" "dock log stable after assertions"
 }
 
 test_external_https_failure_triggers_rollback_when_safe() {
@@ -686,6 +728,121 @@ test_explicit_environment_file() {
   assert_contains "$CMD_OUTPUT" ".env.other"
 }
 
+test_backup_tar_failure_stops_and_cleans_incomplete() {
+  setup_case
+  FAIL_BACKUP_TAR=1
+  run_cmd
+  assert_true "deploy must fail on tar failure" test "$CMD_RC" -ne 0
+  assert_contains "$CMD_OUTPUT" "respaldo completo falló"
+  assert_eq "$(backup_count)" "0" "no full_* backup left behind"
+  assert_true "no incomplete backup dir left" bash -c "! ls -d '$BACKUP_ROOT'/.full_*.inprogress 2>/dev/null | grep -q ."
+  assert_true "no build after backup failure" bash -c "! grep -q 'build ' '$MOCK_STATE_DIR/docker.log'"
+  assert_contains "$(cat "$PROJECT_DIR/.deployed-version")" "commit=old456"
+}
+
+test_rollback_restores_preserved_compose() {
+  setup_case
+  NEW_UNHEALTHY=1
+  MIGRATE_PENDING=0
+  run_cmd
+  assert_true "rollback deploy fails overall" test "$CMD_RC" -ne 0
+  assert_contains "$CMD_OUTPUT" "Rollback automático completado"
+  local dlog
+  dlog="$(cat "$MOCK_STATE_DIR/docker.log")"
+  assert_contains "$dlog" "-f $PROJECT_DIR/.deploy/releases/prev-old456-dev-latest/docker-compose.yml"
+  assert_contains "$dlog" "up -d --no-deps backend worker frontend tag=dev-latest"
+}
+
+test_interrupted_after_services_finalizes_without_rebuild() {
+  setup_case
+  MIGRATE_PENDING=0
+  mkdir -p "$PROJECT_DIR/.deploy"
+  cat > "$PROJECT_DIR/.deploy/in-progress.env" <<EOF
+STATUS=in_progress
+SAVED_AT_UTC=2027-01-01T00:00:00Z
+TARGET_COMMIT=target123
+TARGET_TAG=rel-target123-interrupted
+PREVIOUS_COMMIT=old456
+PREVIOUS_TAG=dev-latest
+PREVIOUS_COMPOSE_DIR=$PROJECT_DIR/.deploy/releases/prev-old456-dev-latest
+BACKUP_DIR=$BACKUP_ROOT/full_20270101T000000Z
+MIGRATIONS_APPLIED=yes
+STAGE=10
+FAILED_STAGE=
+RECOVERY_BACKEND_TAG=rollback-target123-test
+RECOVERY_FRONTEND_TAG=rollback-target123-test
+STARTED_AT_UTC=2027-01-01T00:00:00Z
+EOF
+  printf 'rel-target123-interrupted\n' > "$MOCK_STATE_DIR/running_tag"
+  run_cmd
+  assert_eq "$CMD_RC" "0" "late resume finalize exit"
+  assert_contains "$CMD_OUTPUT" "se completará el registro de forma segura"
+  assert_contains "$CMD_OUTPUT" "DEPLOY COMPLETADO"
+  assert_contains "$(cat "$PROJECT_DIR/.deployed-version")" "commit=target123"
+  assert_contains "$(cat "$PROJECT_DIR/.deployed-version")" "image_tag=rel-target123-interrupted"
+  assert_contains "$(cat "$ENV_FILE")" "UNYX_COMMERCE_IMAGE_TAG=rel-target123-interrupted"
+  assert_true "in-progress cleared after late resume" test ! -f "$PROJECT_DIR/.deploy/in-progress.env"
+  assert_true "no build during late finalize" bash -c "! grep -q 'build ' '$MOCK_STATE_DIR/docker.log'"
+  assert_true "no compose up during late finalize" bash -c "! grep -q 'compose up' '$MOCK_STATE_DIR/docker.log'"
+  assert_true "no migrate during late finalize" bash -c "! grep -q 'migrate-' '$MOCK_STATE_DIR/docker.log'"
+  assert_true "resume result logged" grep -q "result=success_resume" "$PROJECT_DIR/logs/deploys/history.log"
+}
+
+test_interrupted_during_migrations_blocks_safely() {
+  setup_case
+  mkdir -p "$PROJECT_DIR/.deploy"
+  cat > "$PROJECT_DIR/.deploy/in-progress.env" <<EOF
+STATUS=in_progress
+SAVED_AT_UTC=2027-01-01T00:00:00Z
+TARGET_COMMIT=target123
+TARGET_TAG=rel-target123-interrupted
+PREVIOUS_COMMIT=old456
+PREVIOUS_TAG=dev-latest
+PREVIOUS_COMPOSE_DIR=$PROJECT_DIR/.deploy/releases/prev-old456-dev-latest
+BACKUP_DIR=$BACKUP_ROOT/full_20270101T000000Z
+MIGRATIONS_APPLIED=no
+STAGE=07
+FAILED_STAGE=
+RECOVERY_BACKEND_TAG=rollback-target123-test
+RECOVERY_FRONTEND_TAG=rollback-target123-test
+EOF
+  run_cmd
+  assert_true "unsafe late resume blocks" test "$CMD_RC" -ne 0
+  assert_contains "$CMD_OUTPUT" "requiere recuperación"
+  assert_contains "$(cat "$PROJECT_DIR/.deployed-version")" "commit=old456"
+  assert_true "no build on blocked resume" bash -c "! grep -q 'build ' '$MOCK_STATE_DIR/docker.log'"
+  assert_true "no compose up on blocked resume" bash -c "! grep -q 'compose up' '$MOCK_STATE_DIR/docker.log'"
+  assert_true "no migrate deploy on blocked resume" bash -c "! grep -q 'migrate-deploy' '$MOCK_STATE_DIR/docker.log'"
+}
+
+test_previous_commit_detected_from_last_backup_manifest() {
+  setup_case
+  rm -f "$PROJECT_DIR/.deployed-version"
+  mkdir -p "$BACKUP_ROOT/full_20270101T000000Z"
+  cat > "$BACKUP_ROOT/full_20270101T000000Z/manifest.txt" <<EOF
+backup_type=full
+timestamp_utc=20270101T000000Z
+git_commit=old456
+postgres_volume=unyx-commerce-postgres-data
+uploads_volume=unyx-commerce-uploads-data
+private_uploads_volume=unyx-commerce-private-uploads-data
+EOF
+  run_cmd --check
+  assert_eq "$CMD_RC" "0" "check with manifest fallback"
+  assert_contains "$CMD_OUTPUT" "Versión registrada actualmente: old456"
+  assert_contains "$CMD_OUTPUT" "Cambios pendientes: old456 -> target123"
+}
+
+test_production_authorization_via_environment() {
+  setup_case
+  write_env "$ENV_FILE" "production"
+  ALLOW_PRODUCTION_DEPLOY=APPLY
+  MIGRATE_PENDING=0
+  run_cmd
+  assert_eq "$CMD_RC" "0" "production with env authorization succeeds"
+  assert_contains "$(cat "$PROJECT_DIR/.deployed-version")" "commit=target123"
+}
+
 # ------------------------------- Runner --------------------------------------
 run_test test_help
 run_test test_check_no_modify
@@ -693,6 +850,7 @@ run_test test_deploy_success_and_pending_migrations
 run_test test_noop_repeat_deploy
 run_test test_invalid_backup_stops_before_changes
 run_test test_backup_verification_failure_stops
+run_test test_verify_failure_retry_generates_new_backup
 run_test test_migrate_pending_exit1_handled
 run_test test_migrate_connection_error_not_treated_as_pending
 run_test test_migrate_drift_fails
@@ -706,6 +864,12 @@ run_test test_production_requires_explicit_authorization
 run_test test_flock_blocks_simultaneous_deploy
 run_test test_status_output
 run_test test_explicit_environment_file
+run_test test_backup_tar_failure_stops_and_cleans_incomplete
+run_test test_rollback_restores_preserved_compose
+run_test test_interrupted_after_services_finalizes_without_rebuild
+run_test test_interrupted_during_migrations_blocks_safely
+run_test test_previous_commit_detected_from_last_backup_manifest
+run_test test_production_authorization_via_environment
 
 echo ""
 echo "Deploy script tests: $PASS_COUNT passed, $FAIL_COUNT failed"

@@ -1,7 +1,22 @@
 ﻿# Backlog de UNYX Commerce
 
-Actualizado: 2026-12-31 (Fase 9B — gestión de clientes y aprovisionamiento multitenant).
-Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.17.md`.
+Actualizado: 2027-01-01 (Fase 9B.1 — automatización definitiva del despliegue).
+Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.18.md`.
+
+## Fase 9B.1 — completado en repositorio/local (2027-01-01)
+
+- [x] `deploy.sh` en la raíz como punto único de actualización: `cd /docker/unyx-commerce && git pull && bash deploy.sh`; no ejecuta `git pull`, usa `.env.staging` por defecto y permite `--env`/`--env-file`.
+- [x] Preflight: variables sin mostrar secretos, `docker compose config`, daemon Docker, disco/memoria, red Traefik, volúmenes reales, contenedores/PostgreSQL healthy, `flock`, commit objetivo y versión anterior (`.deployed-version` o último respaldo).
+- [x] Respaldo automático atómico con PostgreSQL + multimedia + privados + configuración de recuperación `700/600`; verificación SHA-256, catálogo PostgreSQL, tar y coincidencia de volúmenes reales; reutilización de respaldo reciente verificado para evitar duplicados; limpieza de respaldo incompleto.
+- [x] Build secuencial backend → frontend con etiqueta única `rel-<commit>-<timestamp>`; worker reutiliza imagen backend; imágenes y `docker-compose.yml` anteriores preservados; servicios no se detienen durante build; runtime sin pnpm.
+- [x] `migrate.sh` corregido: distingue migraciones pendientes (código 1 de `prisma migrate status`) de errores de conexión, divergencia o migración fallida; detiene backend/worker solo si hay pendientes; `migrate deploy` + verificación posterior; sin seed/bootstrap/reset/db push.
+- [x] Actualización solo de backend/worker/frontend conservando PostgreSQL, volúmenes, redes y Traefik; healthchecks con timeout configurable, 4 contenedores healthy, API health/readiness, heartbeat worker y HTTPS frontend/API antes de registrar versión.
+- [x] Recuperación por etapa: preflight/respaldo/build no dañan versión previa; migraciones detienen y conservan evidencias; fallo de arranque hace rollback automático solo con Compose preservado y sin migraciones nuevas; nunca revierte migraciones ni restaura bases automáticamente.
+- [x] Idempotencia: despliegue repetido sin cambios informa no-op; estado `.deploy/` permite reanudar fallos tempranos, completa registro si la versión objetivo ya quedó healthy y bloquea con recuperación si se interrumpió en migraciones/arranque.
+- [x] UX y auditoría: progreso `[01/10]..[10/10]`, sin confirmaciones para staging, autorización explícita para producción (`--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`), logs `logs/deploys/` sin secretos con duración/commit/etiquetas/respaldo/resultado, comandos `--check`, `--status`, `--help`.
+- [x] Pruebas automatizadas: **26/26** escenarios aprobados con Docker/git/curl/flock simulados (migraciones pendientes, respaldo inválido dump/tar/catálogo, build fallido, unhealthy con/sin migraciones, despliegue repetido, reanudación, rollback con Compose preservado, HTTPS externo, producción, lock) y `bash -n` de todos los scripts.
+- [ ] Ejecución real con daemon Docker/VPS pendiente: en esta máquina el CLI Docker existe pero el daemon no está disponible; no se conectó al VPS. Aplicar en `/docker/unyx-commerce` con `git pull && bash deploy.sh --check && bash deploy.sh` cuando el operador lo autorice.
+- [x] Documentación actualizada: README, `FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`, `INSTALACION_Y_ACTUALIZACIONES.md`, `DESPLIEGUE_VPS_UNYX_COMMERCE.md`, `DESPLIEGUE_STAGING.md`, `DESPLIEGUE_DOCKER_VPS.md`, `APROVISIONAMIENTO_NUEVOS_CLIENTES.md`, `BACKUP_Y_RECUPERACION.md`, BACKLOG y documento maestro v0.18.
 
 ## Fase 9B — completado en repositorio/local (2026-12-31)
 
@@ -15,7 +30,7 @@ Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.17.md`.
 - [x] Asistente: distingue incorporación A (cliente/sitio) de configuración funcional B; estados vacíos Crear primer cliente / Crear primer sitio; mensaje genérico CMS corregido; 17 controles adaptados a módulos; selector superior actualizado.
 - [x] Validación: backend 125/125, frontend 24/24, Pao 12/12, type-check/lint/build/prisma validate; flujo limpio 16 pasos en base temporal sin seed con compra digital Sandbox y reservas Sandbox 19/19; evidencias en `docs/evidence/phase9b/`.
 - [ ] Ejecutar E2E Playwright (spec/config creados; `@playwright/test`/Chromium no disponibles en esta máquina; no aprobado).
-- [ ] Aplicar actualización manual en `/docker/unyx-commerce` con respaldo, conciliación del compose local, rebuild y migración 9B (no ejecutado; comandos en `docs/APROVISIONAMIENTO_NUEVOS_CLIENTES.md`).
+- [ ] Aplicar actualización en `/docker/unyx-commerce` mediante `git pull && bash deploy.sh` (no ejecutado desde local; el flujo automatizado de Fase 9B.1 queda documentado en `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`).
 - [ ] Probar UNYX Storage/Datafast/SMTP reales con credenciales/proyecto de pruebas; no se crearon proyectos ni se escribió en productivos.
 - [ ] Revisión visual responsive/modo oscuro con navegador cuando Playwright esté disponible.
 
@@ -31,7 +46,7 @@ Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.17.md`.
 
 ## Pendiente / bloqueado
 
-- [ ] Validación Docker/VPS real (sin Docker local ni acceso autorizado al VPS): `compose config`, build, up, migraciones, healthchecks, persistencia, restauración, Traefik/staging.
+- [ ] Validación Docker/VPS real (daemon Docker no disponible en local y sin acceso autorizado al VPS): `compose config`, build, up, migraciones, healthchecks, persistencia, restauración, Traefik/staging y ejecución real de `deploy.sh`.
 - [ ] Actualizar `/docker/unyx-commerce` conciliando el `docker-compose.yml` editado manualmente; verificar worker sin crash-loop y login SUPER_ADMIN.
 - [ ] E2E A–F en staging con dominios reales y evidencias; UNYX Storage/R2 y Datafast reales; SMTP real.
 - [ ] Producción: no habilitar sin autorización y validación completa.

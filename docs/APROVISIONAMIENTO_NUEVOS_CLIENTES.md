@@ -22,9 +22,9 @@
    - **Desactivar administrador**: invalida sesiones; **Enlace de restablecimiento**: invalida sesiones activas y permite nueva contraseña en 2 h.
 8. Si un cliente necesita más sitios, crearlos desde su gestión. Cada sitio tiene módulos, almacenamiento y credenciales independientes. Todo queda aislado por `tenantId`/`siteId` y auditado.
 
-## 2. Actualización en VPS `/docker/unyx-commerce` (entrega manual)
+## 2. Actualización en VPS `/docker/unyx-commerce`
 
-> **No ejecutar desde este entorno.** No se tocó VPS, DNS, Traefik ni la web de Pao. La migración conserva la base de staging y el SUPER_ADMIN existente; no usar seed para resolver clientes vacíos.
+> **No ejecutar desde este entorno.** No se tocó VPS, DNS, Traefik ni la web de Pao. La migración conserva la base de staging y el SUPER_ADMIN existente; no usar seed para resolver clientes vacíos. Desde Fase 9B.1, el método recomendado es `cd /docker/unyx-commerce && git pull && bash deploy.sh` (ver §2.2).
 
 ### 2.1 Requisitos y cambios
 
@@ -34,34 +34,29 @@
 - **Variables de entorno:** no se requieren variables nuevas obligatorias. Se mantienen `DATABASE_URL`, secretos, `CORS_ORIGIN`, dominios, `STORAGE_PROVIDER=local` y SMTP staging existentes. `STOREFRONT_ALLOWED_ORIGINS` aplica a CORS público como hasta ahora.
 - **No ejecutar:** seed, `bootstrap-admin.js --confirm` (ya existe SUPER_ADMIN), `docker compose down -v`, `prisma migrate reset`.
 
-### 2.2 Secuencia exacta (método automatizado seguro)
+### 2.2 Secuencia exacta (método automatizado seguro, Fase 9B.1)
 
 ```bash
 cd /docker/unyx-commerce
 
-# 1) Inspección y respaldo
+# 1) Inspección y sincronización del código (árbol limpio; conservar/conciliar cambios locales del compose)
 git status
 git log --oneline -5
-docker compose --env-file .env.staging ps
-PROJECT_DIR=/docker/unyx-commerce ENV_FILE=/docker/unyx-commerce/.env.staging \
-  bash infrastructure/scripts/backup-full.sh
+git pull
 
-# 2) Conciliar cambios locales del docker-compose.yml si existen (el árbol debe quedar limpio;
-#    conservar respaldo del compose local y no borrar .env ni volúmenes)
-cp docker-compose.yml /root/unyx-commerce-docker-compose.pre9b.$(date -u +%Y%m%dT%H%M%SZ).bak
+# 2) Validaciones de solo lectura (entorno, Docker, volúmenes, Traefik, red, espacio/memoria)
+bash deploy.sh --check
 
-# 3) Actualización controlada: pull ff-only, tag nuevo, build, respaldo, migración, recreación y healthchecks
-CONFIRM_UPDATE=APPLY CONFIRM_MIGRATION=APPLY \
-PROJECT_DIR=/docker/unyx-commerce ENV_FILE=/docker/unyx-commerce/.env.staging \
-  bash infrastructure/scripts/update-git.sh
+# 3) Actualización completa: respaldo verificado, imágenes y Compose previos preservados,
+#    build secuencial, migraciones Prisma pendientes, servicios y healthchecks/HTTPS
+bash deploy.sh
 
 # 4) Verificación
-docker compose --env-file .env.staging ps
+bash deploy.sh --status
 docker compose --env-file .env.staging logs --tail=100 backend worker
-curl -fsS https://api.dev.commerce.unyxsolutions.com/api/health/ready
 ```
 
-`update-git.sh` actualiza `git fetch`/`pull --ff-only`, cambia `UNYX_COMMERCE_IMAGE_TAG` en `.env.staging`, ejecuta `docker compose config`/`build`, `migrate.sh` (con `CONFIRM_MIGRATION=APPLY` y respaldo previo), recrea servicios con `up -d` sin `down -v` y verifica salud. No ejecuta bootstrap ni seed.
+`deploy.sh` usa `.env.staging` por defecto, no ejecuta `git pull`, seed, bootstrap ni `migrate reset`, conserva PostgreSQL/volúmenes/redes/Traefik, aplica solo migraciones pendientes y registra la versión tras superar las verificaciones. Si el árbol tiene cambios locales versionados, el preflight se detiene sin modificar servicios. Detalle y recuperación en `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`. `update-git.sh` se conserva por compatibilidad.
 
 ### 2.3 Secuencia manual equivalente (si el compose local diverge o se prefiere paso a paso)
 

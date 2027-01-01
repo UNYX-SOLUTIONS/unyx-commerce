@@ -18,6 +18,14 @@ BACKUP_ROOT="${BACKUP_ROOT:-$PROJECT_DIR/backups}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
 BACKUP_IMAGE="${BACKUP_IMAGE:-alpine:3.20}"
 BACKUP_PATH_FILE="${BACKUP_PATH_FILE:-}"
+BACKUP_COMPLETE=false
+
+cleanup_incomplete_backup() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ "$BACKUP_COMPLETE" != "true" ] && [ -n "${BACKUP_DIR:-}" ] && [ -d "$BACKUP_DIR" ]; then
+    rm -rf "$BACKUP_DIR"
+  fi
+}
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -66,9 +74,11 @@ docker exec "$DB_CONTAINER" pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/d
 TIMESTAMP="$(date -u +"%Y%m%dT%H%M%SZ")"
 APP_VERSION="${APP_VERSION:-unknown}"
 GIT_COMMIT="$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-BACKUP_DIR="$BACKUP_ROOT/full_$TIMESTAMP"
-[ -e "$BACKUP_DIR" ] && fail "ya existe un respaldo con el mismo timestamp: $BACKUP_DIR"
-mkdir -p "$BACKUP_DIR"
+FINAL_BACKUP_DIR="$BACKUP_ROOT/full_$TIMESTAMP"
+BACKUP_DIR="$BACKUP_ROOT/.full_$TIMESTAMP.inprogress"
+[ -e "$FINAL_BACKUP_DIR" ] && fail "ya existe un respaldo con el mismo timestamp: $FINAL_BACKUP_DIR"
+trap cleanup_incomplete_backup EXIT
+mkdir -p "$BACKUP_ROOT" "$BACKUP_DIR"
 chmod 700 "$BACKUP_ROOT" "$BACKUP_DIR"
 
 echo "[1/6] Respaldo lógico de PostgreSQL (formato custom)..."
@@ -102,7 +112,7 @@ if [ -f "$PROJECT_DIR/docker-compose.yml" ]; then
 fi
 cp "$ENV_FILE" "$RECOVERY_DIR/env-file"
 chmod 600 "$RECOVERY_DIR/env-file"
-printf '%s\n' "${INSTANCE_NAME}-postgres-data" "${UPLOADS_VOLUME}" "${PRIVATE_VOLUME}" > "$RECOVERY_DIR/volumes.txt"
+printf '%s\n' "$POSTGRES_VOLUME" "$UPLOADS_VOLUME" "$PRIVATE_VOLUME" > "$RECOVERY_DIR/volumes.txt"
 chmod 600 "$RECOVERY_DIR/volumes.txt"
 
 echo "[5/6] Generando manifiesto e integridad SHA-256..."
@@ -138,7 +148,10 @@ EOF
   chmod 600 manifest.txt
 )
 
-echo "[6/6] Aplicando retención de $RETENTION_DAYS días..."
+echo "[6/6] Finalizando respaldo y aplicando retención de $RETENTION_DAYS días..."
+mv "$BACKUP_DIR" "$FINAL_BACKUP_DIR"
+BACKUP_DIR="$FINAL_BACKUP_DIR"
+BACKUP_COMPLETE=true
 find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'full_*' -mtime +"$RETENTION_DAYS" -exec rm -rf {} +
 
 if [ -n "$BACKUP_PATH_FILE" ]; then

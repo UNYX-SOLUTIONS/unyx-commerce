@@ -14,8 +14,11 @@
 ```text
 /docker/unyx-commerce/
   docker-compose.yml
+  deploy.sh                   # punto único de despliegue/actualización
   .env.staging                # secreto, chmod 600, fuera de Git (desarrollo/staging)
   .deployed-version           # registro local de versión desplegada
+  .deploy/                    # estado, lock, releases previos y evidencias (ignorado por Git)
+  logs/deploys/               # logs por despliegue e historial (ignorado por Git)
   backups/                    # respaldos completos (fuera de Git/Docker)
   infrastructure/scripts/
 ```
@@ -75,26 +78,36 @@ bash infrastructure/scripts/generate-env-secrets.sh .env.staging
 - Secretos nunca en Git, imágenes, logs ni tickets; gestionar copia en bóveda segura.
 - API Keys de UNYX Storage se configuran desde el panel y se cifran por sitio en base de datos; no se colocan en el frontend ni en `.env` salvo procedimiento de emergencia autorizado.
 
-## 5. Actualización mediante Git
+## 5. Actualización mediante Git (procedimiento habitual)
 
 ```bash
 cd /docker/unyx-commerce
-# Verificar estado y que no haya cambios locales versionados
-git status
-CONFIRM_UPDATE=APPLY PROJECT_DIR=/docker/unyx-commerce ENV_FILE=/docker/unyx-commerce/.env.staging \
-  bash infrastructure/scripts/update-git.sh
+git pull
+bash deploy.sh
 ```
 
-`update-git.sh`:
+`deploy.sh` (raíz del repositorio) es el punto único de entrada y **no ejecuta `git pull`**. Usa `.env.staging` por defecto; se puede seleccionar otro archivo con `--env-file RUTA` o `--env NOMBRE`. Ejecuta 10 etapas: validaciones previas, respaldo completo, verificación de respaldo (SHA-256, catálogo PostgreSQL, tar y volúmenes reales), preservación de imágenes y Compose anterior, build backend, build frontend, migraciones Prisma, actualización de backend/worker/frontend, healthchecks y verificación HTTPS externa. Solo registra la versión en `.deployed-version` y actualiza `UNYX_COMMERCE_IMAGE_TAG` en el `.env` tras superar todas las verificaciones.
 
-1. Exige `CONFIRM_UPDATE=APPLY` y árbol Git sin cambios locales versionados (no sobrescribe modificaciones).
-2. Respaldo completo previo (`backup-full.sh`: PostgreSQL + multimedia + archivos privados + manifiesto/SHA-256).
-3. `git fetch --prune`, checkout de rama y `git pull --ff-only`.
-4. Genera nueva etiqueta `UNYX_COMMERCE_IMAGE_TAG=<timestamp>-<commit>` en `.env` (conserva anterior para rollback).
-5. Valida Compose y construye imágenes.
-6. Asegura PostgreSQL, ejecuta migraciones controladas (`migrate.sh` con respaldo/estado/deploy/estado).
-7. Actualiza backend/worker/frontend con `up -d` (sin borrar volúmenes), verifica healthchecks y registra `.deployed-version`.
-8. No ejecuta `docker system prune`, no usa `down -v`, no destruye volúmenes.
+Comportamiento operativo:
+
+- Sin confirmaciones interactivas en staging/desarrollo. En producción exige `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`.
+- No ejecuta seed, bootstrap, `migrate reset`, `db push`, `docker system prune`, `down -v` ni toca Traefik/DNS/volúmenes.
+- `migrate.sh` distingue migraciones pendientes (código 1 de `prisma migrate status`) de errores de conexión, divergencias o migraciones fallidas; solo detiene backend/worker cuando hay pendientes y aplica únicamente `prisma migrate deploy`.
+- Build secuencial backend → frontend para reducir consumo de RAM; el worker reutiliza la imagen del backend.
+- Respaldo atómico y reutilización de respaldo reciente verificado del mismo commit para evitar duplicados.
+- `flock` bloquea despliegues simultáneos; el estado local `.deploy/` permite reanudar de forma segura tras fallos tempranos.
+- Si falla el arranque sin migraciones nuevas, restaura automáticamente la versión anterior con el Compose preservado; si hubo migraciones, no revierte ni restaura bases y muestra instrucciones de recuperación.
+- Logs por despliegue en `logs/deploys/deploy_<UTC>_<commit>.log` (sin secretos) con duración, commits, etiquetas, respaldo y resultado; historial en `logs/deploys/history.log`.
+
+Comandos auxiliares:
+
+```bash
+bash deploy.sh --check    # validaciones de solo lectura, sin modificar servicios
+bash deploy.sh --status   # versión, contenedores, healthchecks y último respaldo
+bash deploy.sh --help
+```
+
+Los scripts `infrastructure/scripts/update-git.sh` y `infrastructure/scripts/deploy.sh` se conservan por compatibilidad, pero el flujo vigente es `git pull && bash deploy.sh`. Detalle completo en `docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md`.
 
 Compatibilidad de migraciones: Prisma no genera migraciones `down` automáticas. Revisar migraciones nuevas antes de actualizar (`prisma migrate status`, diff de `prisma/migrations`); si una migración elimina/transforma datos, programar respaldo y ventana. Revertir una imagen **no revierte** una migración.
 
@@ -102,13 +115,19 @@ Compatibilidad de migraciones: Prisma no genera migraciones `down` automáticas.
 
 ### Rollback de aplicación (no revierte migraciones)
 
+`deploy.sh` realiza rollback automático únicamente si falla el arranque y no se aplicaron migraciones nuevas, usando el `docker-compose.yml` preservado en `.deploy/releases/prev-*/` y las imágenes `rollback-*`. Si hubo migraciones o el rollback no es seguro, no lo intenta y muestra instrucciones.
+
+Rollback manual de aplicación (no revierte migraciones):
+
 ```bash
 cd /docker/unyx-commerce
+# Ver tag/commit anterior en .deployed-version o .deploy/last-deploy.env
 # editar .env.staging → UNYX_COMMERCE_IMAGE_TAG=<tag-anterior>
-docker compose --env-file .env.staging up -d --no-build
+docker compose -f .deploy/releases/prev-<commit>-<tag>/docker-compose.yml \
+  --env-file .env.staging up -d --no-deps --no-build backend worker frontend
 ```
 
-Verificar healthchecks y logs. No tocar PostgreSQL ni volúmenes. Los datos nuevos creados durante el release pueden no ser compatibles con la versión anterior.
+Verificar healthchecks y logs (`bash deploy.sh --status`). No tocar PostgreSQL ni volúmenes. Los datos nuevos creados durante el release pueden no ser compatibles con la versión anterior.
 
 ### Rollback con restauración de base de datos (si migración incompatible)
 

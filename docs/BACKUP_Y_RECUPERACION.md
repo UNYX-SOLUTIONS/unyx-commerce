@@ -14,8 +14,8 @@ Se preparan scripts para:
 
 | Script | Uso |
 |---|---|
-| `infrastructure/scripts/backup-full.sh` | `PROJECT_DIR=/docker/unyx-commerce ENV_FILE=... bash infrastructure/scripts/backup-full.sh` — crea `backups/full_YYYYMMDDTHHMMSSZ/` con `postgres.dump`, `uploads.tar.gz`, `private_uploads.tar.gz`, `SHA256SUMS`, `manifest.txt`; aplica retención (`BACKUP_RETENTION_DAYS`, por defecto 30). Los `.env`/secretos no se incluyen. |
-| `infrastructure/scripts/verify-backup.sh <dir>` | Verifica checksums, `pg_restore --list`, listado de archivos tar y manifiesto. |
+| `infrastructure/scripts/backup-full.sh` | `PROJECT_DIR=/docker/unyx-commerce ENV_FILE=... bash infrastructure/scripts/backup-full.sh` — crea de forma atómica `backups/full_YYYYMMDDTHHMMSSZ/` con `postgres.dump`, `uploads.tar.gz`, `private_uploads.tar.gz`, `recovery/docker-compose.yml`, `recovery/env-file`, `recovery/volumes.txt`, `SHA256SUMS` y `manifest.txt`; directorio `700` y archivos `600`; aplica retención (`BACKUP_RETENTION_DAYS`, por defecto 30). Confirmar que los contenedores usan los volúmenes reales; un respaldo incompleto se elimina. La configuración de recuperación incluye secretos protegidos y no se imprime en logs. |
+| `infrastructure/scripts/verify-backup.sh <dir>` | Verifica checksums SHA-256, catálogo PostgreSQL (`pg_restore --list`), archivos tar, manifiesto, configuración de recuperación y presencia de los tres volúmenes. `deploy.sh` además confirma que coincidan con los volúmenes persistentes reales configurados. |
 | `infrastructure/scripts/restore-backup.sh <dir> [--keep]` | Verifica el respaldo, crea un contenedor PostgreSQL temporal `--network none` sin puertos, restaura dump y archivos en volumen temporal, ejecuta consultas de comprobación y elimina el entorno temporal (salvo `--keep`). No se conecta a la base principal. |
 | `infrastructure/scripts/migrate.sh` | Exige `CONFIRM_MIGRATION=APPLY`, ejecuta respaldo completo previo, muestra estado Prisma, aplica `prisma migrate deploy` y vuelve a verificar estado. |
 | `infrastructure/scripts/backup-restore-local.mjs` | Prueba local multiplataforma (sin Docker) con Prisma: respalda tablas públicas + media/privados, verifica checksums, crea base temporal, aplica migraciones, restaura datos, compara conteos, elimina base temporal y confirma que la base principal no cambió. |
@@ -25,7 +25,7 @@ Se preparan scripts para:
 1. Ejecutar respaldo antes de cada despliegue/migración (`deploy.sh` y `migrate.sh` lo hacen).
 2. Copiar `backups/` fuera del VPS (almacenamiento cifrado/otra región) y restringir permisos (`700` directorios, `600` archivos).
 3. Probar restauraciones periódicamente en entorno aislado; no confiar solo en que el archivo existe.
-4. Los respaldos no incluyen `.env` ni credenciales: gestionar secretos en bóveda separada.
+4. Los respaldos incluyen `recovery/env-file` y `recovery/docker-compose.yml` con permisos restrictivos (`700/600`) para recuperación; no imprimir su contenido en logs ni compartirlos sin protección. Mantener igualmente una copia de secretos en bóveda separada.
 5. Aplicar migraciones solo con `CONFIRM_MIGRATION=APPLY` y revisar `prisma migrate status`.
 6. Para restauración productiva real se requiere procedimiento autorizado; el script aislado sirve como verificación y ensayo, no sobrescribe producción.
 
