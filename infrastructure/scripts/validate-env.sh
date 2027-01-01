@@ -51,8 +51,10 @@ if [ "$PROFILE" = "vps" ]; then
 fi
 
 if [ "${NODE_ENV:-}" = "production" ]; then
-  if [ "${#JWT_SECRET:-}" -lt 32 ]; then fail "JWT_SECRET debe tener al menos 32 caracteres en producción/staging"; fi
-  if [ "${#PAYMENT_ENCRYPTION_KEY:-}" -lt 24 ]; then fail "PAYMENT_ENCRYPTION_KEY debe tener al menos 24 caracteres en producción/staging"; fi
+  jwt_len=0; if [ -n "${JWT_SECRET:-}" ]; then jwt_len=${#JWT_SECRET}; fi
+  payment_key_len=0; if [ -n "${PAYMENT_ENCRYPTION_KEY:-}" ]; then payment_key_len=${#PAYMENT_ENCRYPTION_KEY}; fi
+  if [ "$jwt_len" -lt 32 ]; then fail "JWT_SECRET debe tener al menos 32 caracteres en producción/staging"; fi
+  if [ "$payment_key_len" -lt 24 ]; then fail "PAYMENT_ENCRYPTION_KEY debe tener al menos 24 caracteres en producción/staging"; fi
   if ! is_https "${CORS_ORIGIN:-}"; then fail "CORS_ORIGIN debe usar HTTPS cuando NODE_ENV=production"; fi
 fi
 
