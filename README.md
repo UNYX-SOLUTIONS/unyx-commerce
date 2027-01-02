@@ -11,7 +11,13 @@ Workspace.
 
 ## Documentación
 
-- [Documento maestro funcional v0.22](docs/UNYX_Commerce_Documento_Maestro_v0.22.md)
+- [Documento maestro funcional v0.23](docs/UNYX_Commerce_Documento_Maestro_v0.23.md)
+- [Plan de lanzamiento Pao Barzallo (Fase 10A consolidada)](docs/PLAN_LANZAMIENTO_PAO_BARZALLO.md)
+- [Matriz de incidencias Pao/Commerce INC-01..17](docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md)
+- [Validación MVP Pao](docs/VALIDACION_MVP_PAO.md)
+- [Progreso lanzamiento Pao](docs/PROGRESO_LANZAMIENTO_PAO.md)
+- [Despliegue producción Pao (preparado)](docs/DEPLOY_PRODUCTION_PAO.md)
+- [Checklist go-live Pao](docs/CHECKLIST_GO_LIVE_PAO.md)
 - [Fase 10A.2: UNYX Storefront BFF y conexión real del catálogo](docs/FASE10A_2_STOREFRONT_BFF.md)
 - [Validación Fase 10A.2](docs/VALIDACION_FASE10A_2.md)
 - [Despliegue staging Pao Barzallo (BFF + frontend)](docs/DEPLOY_STAGING_PAO.md)

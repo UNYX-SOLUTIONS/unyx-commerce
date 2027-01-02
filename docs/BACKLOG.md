@@ -1,7 +1,20 @@
 ﻿# Backlog de UNYX Commerce
 
-Actualizado: 2026-01-02 (Fase 10A.2 — UNYX Storefront BFF y conexión real del catálogo).
-Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.22.md`, `docs/FASE10A_2_STOREFRONT_BFF.md` y `docs/VALIDACION_FASE10A_2.md`.
+Actualizado: 2026-01-02 (Fase 10A consolidada — MVP comercial Pao Barzallo, DEV/PROD preparado).
+Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.23.md`, `docs/PLAN_LANZAMIENTO_PAO_BARZALLO.md`, `docs/PROGRESO_LANZAMIENTO_PAO.md` y `docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`.
+
+## Fase 10A consolidada — MVP comercial Pao (implementado local, sin desplegar) (2026-01-02)
+
+- [x] BFF extendido: sesiones server-side con cookie HttpOnly/Secure/SameSite=Lax, CSRF+Origin en mutaciones, rotación de sesión en login/logout, tokens de carrito/pedido/booking/descarga solo en sesión BFF; rutas explícitas para auth comprador, cuenta/perfil/password, carrito, checkout, pedidos, pagos Sandbox, descargas streaming, reservas/servicios/availability/holds/confirmación/mine/reschedule/cancel/ICS; sin proxy genérico.
+- [x] Frontend Pao modo Commerce usando BFF: `api.ts`, `portalApi.ts`, `bookingApi.ts`, `PaoEcosystemProvider`, confirmaciones y cuenta; sin tokens sensibles en localStorage/sessionStorage ni query; flujos legacy bloqueados; descarga admin/comprador con streaming seguro.
+- [x] INC-03 corregido: DTO admin de producto incluye `categories` derivado sin contaminar snapshot publicado; catálogo público mantiene `categoryIds` publicados.
+- [x] INC-10 corregido: comparación canónica profunda (claves ordenadas, `categoryIds` normalizados) borrador vs `publishedData`.
+- [x] INC-09 corregido: captura admin de precios en USD con conversión exacta a centavos (`utils/money.ts`, ProductEditor) y validación de inválidos.
+- [x] INC-12 completado: `prepareBuyerGrantDownload` streaming a temporal con SHA-256, transacción Serializable, log y controller con headers privados/RFC5987; tests.
+- [x] INC-17 validado: `BFF_TRUST_PROXY` solo IP/CIDR explícitos (rechaza hop-count/comodines), staging subnet privada 172.30.0.0/24, Nginx conserva XFF saneado por Traefik, tests de rate limiting por IP real y spoof izquierdo.
+- [x] Infra DEV/PROD independiente: `docker-compose.production.yml`, `nginx.production.conf`, `.env.production.example`, `deploy-staging.sh`/`deploy-production.sh` + `scripts/deploy-common.sh` (check/status/help, flock, validaciones, build versionado, health/ready/HTTPS, rollback, logs sin secretos, guard producción); compose DEV/PROD `config --quiet` OK con env ficticio.
+- [x] Documentación: `PLAN_LANZAMIENTO_PAO_BARZALLO.md`, `MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`, `VALIDACION_MVP_PAO.md`, `PROGRESO_LANZAMIENTO_PAO.md`, `DEPLOY_STAGING_PAO.md`, `DEPLOY_PRODUCTION_PAO.md`, `CHECKLIST_GO_LIVE_PAO.md`, maestro v0.23, README/BACKLOG.
+- [ ] Pendiente real/bloqueado: validación integral en staging con credenciales reales, PostgreSQL, UNYX Storage/R2, correo SMTP/Mailpit, Docker/Nginx/Traefik reales, navegador/Playwright, pagos Sandbox E2E y transferencia aprobada de contenido a PROD; no se conectó al VPS ni se modificó infraestructura/datos reales.
 
 ## Fase 10A.2 — implementado localmente, sin commit/push (pendiente aprobación) (2026-01-02)
 

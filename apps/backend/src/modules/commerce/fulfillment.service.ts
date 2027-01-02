@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
 import { env } from "../../config/env.js";
-import { getObject } from "../../storage/storage.service.js";
+import { getObject, streamObjectToTempFile } from "../../storage/storage.service.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { sha256 } from "../commerce/commerce.tokens.js";
 import { assertSiteModuleEnabled, isSiteModuleEnabled } from "../provisioning/siteModules.js";
@@ -149,6 +149,51 @@ export async function resolveDownloadToken(tenantId: string, siteId: string, raw
   const unlimited = grant.maxDownloads === null;
   const remaining = unlimited ? null : Math.max(0, grant.maxDownloads! - grant.downloadsUsed);
   return { token, grant, remaining, unlimited, canDownload: unlimited || (remaining ?? 0) > 0 };
+}
+
+export async function prepareBuyerGrantDownload(tenantId: string, siteId: string, grantId: string, rawToken: string, context: { ipHash?: string } = {}) {
+  await assertSiteModuleEnabled({ tenantId, siteId }, "DIGITAL_DELIVERY");
+  const resolved = await resolveDownloadToken(tenantId, siteId, rawToken);
+  if (resolved.grant.id !== grantId) throw new AppError(403, "TOKEN_GRANT_MISMATCH", "El enlace no corresponde al archivo solicitado");
+  if (!resolved.canDownload) throw new AppError(429, "DOWNLOAD_LIMIT_REACHED", "Se alcanzó el límite de descargas de este producto");
+  const asset = await prisma.digitalAsset.findFirst({ where: { id: resolved.grant.digitalAssetId, productId: resolved.grant.productId, tenantId, siteId } });
+  if (!asset || asset.version !== resolved.grant.assetVersion) throw new AppError(409, "ASSET_VERSION_MISMATCH", "La versión adquirida del archivo no está disponible");
+  let streamed: Awaited<ReturnType<typeof streamObjectToTempFile>>;
+  try {
+    streamed = await streamObjectToTempFile({ tenantId, siteId }, "private", `${tenantId}/${siteId}/${resolved.grant.productId}/${resolved.grant.fileName}`, asset.checksum);
+  } catch (error) {
+    await logDownload(tenantId, siteId, resolved.grant, resolved.token.id, "DENIED", error instanceof AppError ? error.code : "FILE_NOT_FOUND", null, context.ipHash);
+    if (error instanceof AppError) throw error;
+    throw new AppError(404, "FILE_NOT_FOUND", "Archivo no encontrado");
+  }
+  let granted = false;
+  try {
+    for (let attempt = 0; attempt < 4 && !granted; attempt += 1) {
+      try {
+        await prisma.$transaction(async (tx) => {
+          const fresh = await tx.downloadGrant.findUnique({ where: { id: resolved.grant.id } });
+          if (!fresh || fresh.status !== "ENABLED" || fresh.revokedAt) throw new AppError(403, "GRANT_REVOKED", "Permiso revocado");
+          if (fresh.accessExpiresAt && fresh.accessExpiresAt < new Date()) throw new AppError(410, "ACCESS_EXPIRED", "Acceso expirado");
+          if (fresh.maxDownloads !== null && fresh.downloadsUsed >= fresh.maxDownloads) throw new AppError(429, "DOWNLOAD_LIMIT_REACHED", "Se alcanzó el límite de descargas");
+          await tx.downloadGrant.update({ where: { id: fresh.id }, data: { downloadsUsed: { increment: 1 }, lastDownloadAt: new Date() } });
+          await tx.downloadLog.create({ data: { tenantId, siteId, grantId: fresh.id, orderId: fresh.orderId, orderItemId: fresh.orderItemId, tokenId: resolved.token.id, status: "SUCCESS", bytes: streamed.sizeBytes, ipHash: context.ipHash ?? null } });
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        granted = true;
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        if (typeof error === "object" && error && "code" in error && String((error as { code?: string }).code) === "P2034") continue;
+        throw error;
+      }
+    }
+  } catch (error) {
+    await streamed.cleanup();
+    throw error;
+  }
+  if (!granted) {
+    await streamed.cleanup();
+    throw new AppError(409, "DOWNLOAD_CONFLICT", "No fue posible registrar la descarga; intenta nuevamente");
+  }
+  return { ...streamed, fileName: asset.originalName, mimeType: asset.mimeType, grant: resolved.grant };
 }
 
 export async function downloadGrantFile(tenantId: string, siteId: string, grantId: string, rawToken: string, context: { ipHash?: string } = {}) {

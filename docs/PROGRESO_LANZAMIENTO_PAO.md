@@ -1,0 +1,45 @@
+# PROGRESO LANZAMIENTO PAO BARZALLO
+
+**Última actualización:** 2026-01-02 (sesión consolidada 10A/10B/10C)  
+**Restricciones vigentes:** sin conexión al VPS, sin cambios DNS/Traefik/sitio existente, sin credenciales reales, sin pagos/correos reales, sin despliegues.
+
+## Estado por bloque
+
+### 10A — MVP comercial Pao Barzallo
+- [x] BFF ampliado con sesiones server-side, cookies HttpOnly/Secure/SameSite=Lax, CSRF+Origin y tokens opacos solo en sesión BFF.
+- [x] Flujos BFF explícitos: auth comprador (registro/login/recover/reset/verify/logout), cuenta/perfil/password, carrito completo, checkout, pedidos, pagos Sandbox (métodos/crear/consultar/simular), descargas de comprador (token server-side + streaming), reservas/servicios/availability/holds/checkout/confirmación/mine/reschedule/cancel/ICS.
+- [x] Frontend Pao adaptado en modo Commerce a BFF (`api.ts`, `portalApi.ts`, `bookingApi.ts`, `PaoEcosystemProvider`, `ConfirmationPage`, `BookingCheckoutPage`, `BookingConfirmationPage`, `PaoAccountPages`): sin tokens sensibles en localStorage/sessionStorage ni query; flujos directos legacy siguen bloqueados.
+- [x] `AccountDownloadsTokenPage`/`AccountActionPage` retiran token opaco de la URL tras leerlo; `AccountGuidesPage` usa `downloadAccountGrant` (token nunca llega al navegador).
+- [x] Confirmation/booking checkout funcionan en modo Commerce usando la sesión BFF aun sin tokens almacenados en cliente.
+- [x] Buyer download en Commerce convertido a streaming con temporal + SHA-256 + incremento atómico post-integridad (`prepareBuyerGrantDownload`) y controller con `Content-Type` real/RFC 5987/private-no-store.
+- [x] Notificaciones: plantillas Pao existentes verificadas (ORDER_RECEIVED, PAYMENT_CONFIRMED, DIGITAL_DELIVERY, BOOKINGS, ACCOUNT/PASSWORD, etc.) ya con identidad/colores Pao; outbox/worker existentes reutilizados.
+- [ ] Validación real en staging de compra digital y reserva (requiere credenciales reales, Mailpit/SMTP sandbox, PostgreSQL y VPS; no ejecutada).
+
+### 10B — Incidencias, seguridad y regresiones
+- [x] INC-03: DTO admin de producto incluye `categories` derivado (sin contaminar snapshot publicado); UI admin muestra categoría.
+- [x] INC-10: comparación canónica (deep sort de claves, `categoryIds` normalizados) borrador vs `publishedData`; indicador no falsamente positivo.
+- [x] INC-09: captura administrativa de precios en dólares con conversión exacta string→centavos; validaciones y pruebas 9.99/0.01/100.50/0/invalid.
+- [x] INC-12: streaming de descarga de comprador.
+- [x] INC-14: en modo Commerce no se escriben/leen tokens de comprador/carrito/pedido en localStorage/sessionStorage; auth/cart/order/download/booking tokens en sesión BFF.
+- [x] INC-17: `BFF_TRUST_PROXY` solo IP/CIDR explícitos; rechazo hop-count/comodines; Nginx conserva XFF saneado por Traefik; pruebas de rate limiting por IP real y spoof izquierdo.
+- [x] Sesiones/CSRF/Origin, redacción de logs, allowlist explícita, rechazo métodos no permitidos, aislamiento tenant/site, endpoints admin no accesibles, errores no cacheados.
+- [x] Pruebas BFF: `server/tests/bff.test.ts` (26) + `server/tests/commercial.test.ts` (8) = **34/34** con upstream HTTP simulado; Pao total **57/57**.
+- [x] Pruebas Commerce: backend no-DB **165/169** (4 fallas por PostgreSQL local ausente); nuevas `publishState.test.ts` (3) + `portalDownload.test.ts` (13, incluye streaming comprador); frontend **39/39** (incluye `money.test.ts` 3); typecheck/lint/build backend y frontend OK.
+- [ ] Ejecutar suite completa con PostgreSQL/Docker reales (bloqueado localmente: sin daemon Docker ni PostgreSQL en 5434); E2E navegador/Playwright pendiente.
+- [x] Documentación de incidencias INC-01..17 en `MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`.
+
+### 10C — Infraestructura DEV y PROD
+- [x] DEV: `docker-compose.staging.yml` (proyecto `pao-barzallo-dev`, imágenes `unyx-pao-barzallo-dev-*`, red privada subnet `172.30.0.0/24`, Traefik `websecure`/`letsencrypt`, dominio `dev.pbarzallo.unyxsolutions.com`), `Dockerfile.frontend`, `nginx.staging.conf`, `.env.staging.example`.
+- [x] PROD preparado (no desplegado): `docker-compose.production.yml` (proyecto `pao-barzallo-prod`, imágenes `unyx-pao-barzallo-prod-*`, red privada `172.31.0.0/24`, `www.paobarzallo.com` + apex `paobarzallo.com` redirect, `nginx.production.conf`, `.env.production.example`, API/panel prod independientes). 
+- [x] Scripts únicos por entorno: `deploy-staging.sh` / `deploy-production.sh` + `scripts/deploy-common.sh` (`--check`, `--status`, `--help`, `--confirm-production`/`ALLOW_PRODUCTION_DEPLOY=APPLY`, lock `flock`, validación env sin imprimir secretos, compose config, red/DNS, build reproducible con tag versionado, healthchecks, `/ready`, HTTPS, rollback, logs sin secretos, idempotencia no-op). `deploy.sh` original del demo intacto.
+- [x] Validaciones: `docker compose -f docker-compose.staging.yml config --quiet` y `docker-compose.production.yml config --quiet` OK con env ficticio; scripts `bash -n`/`--help`/guard producción OK.
+- [ ] Validación real de build/up/rollback/health/HTTPS en VPS (no ejecutada por restricciones).
+
+## Archivos modificados/creados en esta sesión (además de 10A.2)
+**Pao:** `server/src/clients/commerce.client.ts`, `server/src/app.ts`, `server/src/routes/commercial.routes.ts` (nuevo), `server/src/security/{session.ts,cookies.ts,sessionContext.ts}`, `server/tests/commercial.test.ts`; `src/commerce/{bffSession.ts,api.ts,portalApi.ts,bookingApi.ts}`; `src/ecosystem/{PaoEcosystemProvider,ConfirmationPage,BookingCheckoutPage,BookingConfirmationPage,PaoAccountPages}.tsx`; `docker-compose.production.yml`, `nginx.production.conf`, `.env.production.example`, `scripts/deploy-common.sh`, `deploy-staging.sh`, `deploy-production.sh`, `.gitignore`.
+**Commerce:** `apps/backend/src/modules/commerce/commerce.service.ts`, `commerce/fulfillment.service.ts`, `commerce/portal.controller.ts`; `apps/frontend/src/utils/money.ts` + test, `ProductEditorPage.tsx`; tests `publishState.test.ts`, `portalDownload.test.ts`; docs.
+
+## Punto de continuación exacto
+1. Ejecutar suites finales (Pao root/BFF/Commerce typecheck+tests+build, compose configs) y actualizar docs/commits.
+2. Validación real en staging con `deploy-staging.sh` (primero `.env.staging` + credencial real en VPS) y checklist `CHECKLIST_GO_LIVE_PAO.md`.
+3. No iniciar producción ni pagos/correos reales sin autorización explícita.

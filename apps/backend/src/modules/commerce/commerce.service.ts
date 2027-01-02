@@ -68,6 +68,38 @@ async function validateProductRefs(scope: SiteScope, input: { categoryIds: strin
   }
 }
 
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => stableStringify(item)).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(",")}}`;
+}
+
+function normalizeSnapshotForCompare(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(normalizeSnapshotForCompare);
+  const record = value as Record<string, unknown>;
+  const normalized: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(record)) normalized[key] = normalizeSnapshotForCompare(entry);
+  if (Array.isArray(record.categoryIds)) {
+    normalized.categoryIds = [...new Set(record.categoryIds as string[])].sort();
+  }
+  return normalized;
+}
+
+export function productHasUnpublishedChanges(p: Parameters<typeof productSnapshot>[0]): boolean {
+  if (p.status !== "PUBLISHED") return true;
+  if (!p.publishedData || typeof p.publishedData !== "object") return true;
+  return stableStringify(normalizeSnapshotForCompare(p.publishedData)) !== stableStringify(normalizeSnapshotForCompare(productSnapshot(p)));
+}
+
+function adminProductCategories(p: { categories?: Array<{ categoryId: string; category: { id: string; name: string; slug: string; status: string } }> }) {
+  return (p.categories ?? []).map((assignment) => ({
+    categoryId: assignment.categoryId,
+    category: { id: assignment.category.id, name: assignment.category.name, slug: assignment.category.slug, status: assignment.category.status },
+  }));
+}
+
 export async function listProducts(scope: SiteScope, query: { search?: string; type?: string; categoryId?: string; status?: string; availability?: string; sort: string; page: number; pageSize: number }) {
   const where: Prisma.ProductWhereInput = {
     tenantId: scope.tenantId, siteId: scope.siteId,
@@ -90,13 +122,13 @@ export async function listProducts(scope: SiteScope, query: { search?: string; t
   for (const p of data) { if (p.primaryImageId) assetIds.add(p.primaryImageId); for (const img of p.images) assetIds.add(img.mediaAssetId); }
   const assetRows = assetIds.size ? await prisma.mediaAsset.findMany({ where: { id: { in: [...assetIds] }, tenantId: scope.tenantId, siteId: scope.siteId }, select: { id: true, fileName: true, altText: true } }) : [];
   const assets = Object.fromEntries(assetRows.map((a) => [a.id, { id: a.id, url: `/api/uploads/${scope.tenantId}/${scope.siteId}/${a.fileName}`, altText: a.altText ?? "" }]));
-  return { data: data.map((p) => ({ ...productSnapshot(p), status: p.status, availability: p.availability, updatedAt: p.updatedAt.toISOString(), publishedAt: p.publishedAt?.toISOString() ?? null, hasUnpublishedChanges: JSON.stringify(p.publishedData ?? null) !== JSON.stringify(productSnapshot(p)) || p.status !== "PUBLISHED" })), assets, total, page: query.page, pageSize: query.pageSize, stats };
+  return { data: data.map((p) => ({ ...productSnapshot(p), categories: adminProductCategories(p as never), status: p.status, availability: p.availability, updatedAt: p.updatedAt.toISOString(), publishedAt: p.publishedAt?.toISOString() ?? null, hasUnpublishedChanges: productHasUnpublishedChanges(p) })), assets, total, page: query.page, pageSize: query.pageSize, stats };
 }
 
 export async function getProduct(scope: SiteScope, id: string) {
   const p = await prisma.product.findFirst({ where: { id, tenantId: scope.tenantId, siteId: scope.siteId }, include: productInclude });
   if (!p) throw new AppError(404, "PRODUCT_NOT_FOUND", "Producto no encontrado");
-  return { ...productSnapshot(p), status: p.status, updatedAt: p.updatedAt.toISOString(), publishedAt: p.publishedAt?.toISOString() ?? null, archivedAt: p.archivedAt?.toISOString() ?? null, hasUnpublishedChanges: JSON.stringify(p.publishedData ?? null) !== JSON.stringify(productSnapshot(p)) || p.status !== "PUBLISHED" };
+  return { ...productSnapshot(p), categories: adminProductCategories(p as never), status: p.status, updatedAt: p.updatedAt.toISOString(), publishedAt: p.publishedAt?.toISOString() ?? null, archivedAt: p.archivedAt?.toISOString() ?? null, hasUnpublishedChanges: productHasUnpublishedChanges(p) };
 }
 
 async function writeRelations(tx: Prisma.TransactionClient, scope: SiteScope, productId: string, input: ReturnType<typeof productInputToRelations>) {
@@ -212,7 +244,7 @@ export async function duplicateProduct(scope: SiteScope, id: string) {
 
 export async function listCategories(scope: SiteScope) {
   const rows = await prisma.productCategory.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId }, orderBy: [{ order: "asc" }, { name: "asc" }], include: { _count: { select: { assignments: true } } } });
-  return rows.map((c) => ({ ...categorySnapshot(c), status: c.status, productsCount: c._count.assignments, updatedAt: c.updatedAt.toISOString(), hasUnpublishedChanges: JSON.stringify(c.publishedData ?? null) !== JSON.stringify(categorySnapshot(c)) || c.status !== "PUBLISHED" }));
+  return rows.map((c) => ({ ...categorySnapshot(c), status: c.status, productsCount: c._count.assignments, updatedAt: c.updatedAt.toISOString(), hasUnpublishedChanges: c.status !== "PUBLISHED" || !c.publishedData || stableStringify(c.publishedData) !== stableStringify(categorySnapshot(c)) }));
 }
 async function ensureCategoryScope(scope: SiteScope, id: string) {
   const c = await prisma.productCategory.findFirst({ where: { id, tenantId: scope.tenantId, siteId: scope.siteId } });

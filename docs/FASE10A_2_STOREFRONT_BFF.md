@@ -146,6 +146,10 @@ BFF_PUBLIC_MEDIA_BASE_URL=
 
 **Commerce:** solo documentación (estos docs, README, BACKLOG, maestro v0.22); sin cambios de código backend/frontend ni migraciones.
 
+## 6.1 Ampliación Fase 10A consolidada (2026-01-02)
+
+Se extendió el BFF y el frontend Pao para el MVP comercial: sesiones server-side con cookies `HttpOnly; Secure; SameSite=Lax`, CSRF/Origin en mutaciones, rotación de sesión, tokens de comprador/carrito/pedido/reserva/descarga solo en sesión BFF; rutas explícitas de auth comprador, cuenta, carrito, checkout, pedidos, pagos Sandbox, descargas streaming con `prepareBuyerGrantDownload` en Commerce, reservas/availability/holds/confirmación/mine/reschedule/cancel/ICS. Se eliminaron tokens sensibles de `localStorage`/`sessionStorage`/URL en modo Commerce (tokens opacos de enlace se retiran de la URL); flujos directos legacy siguen bloqueados. Ver `PROGRESO_LANZAMIENTO_PAO.md`, `MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`, `VALIDACION_MVP_PAO.md`, `DEPLOY_PRODUCTION_PAO.md` y `CHECKLIST_GO_LIVE_PAO.md`.
+
 ## 7. Limitaciones y pendientes
 
 - Validación real contra Commerce staging **no ejecutada** (sin credenciales reales aquí, sin VPS): falta probar `GET https://dev.pbarzallo.../api/storefront/catalog` con `UNYX_STOREFRONT_KEY` real, productos New York/Eurotrip/Panamá publicados (no se crearon productos), imágenes desde UNYX/R2 y CORS/dominio.

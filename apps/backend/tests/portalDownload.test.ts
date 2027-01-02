@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppError } from "../src/middleware/errorHandler.js";
 
 const downloadTokenFindUnique = vi.fn();
 const downloadGrantFindUnique = vi.fn();
@@ -7,6 +8,7 @@ const downloadGrantUpdate = vi.fn();
 const downloadLogCreate = vi.fn();
 const digitalAssetFindFirst = vi.fn();
 const getObjectMock = vi.fn();
+const streamObjectToTempFileMock = vi.fn();
 const transactionMock = vi.fn();
 
 const tx = {
@@ -29,9 +31,10 @@ vi.mock("../src/modules/provisioning/siteModules.js", () => ({
 }));
 vi.mock("../src/storage/storage.service.js", () => ({
   getObject: (...args: unknown[]) => getObjectMock(...args),
+  streamObjectToTempFile: (...args: unknown[]) => streamObjectToTempFileMock(...args),
 }));
 
-const { downloadGrantFile, resolveDownloadToken } = await import("../src/modules/commerce/fulfillment.service.js");
+const { downloadGrantFile, prepareBuyerGrantDownload, resolveDownloadToken } = await import("../src/modules/commerce/fulfillment.service.js");
 
 function sha256(value: string) {
   return createHash("sha256").update(value).digest("hex");
@@ -54,7 +57,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   downloadTokenFindUnique.mockResolvedValue(token({ tokenHash: sha256(rawToken) }));
   downloadGrantFindUnique.mockResolvedValue(grant());
-  digitalAssetFindFirst.mockResolvedValue({ id: "asset-1", productId: "product-1", tenantId: "t1", siteId: "s1", version: 1, fileName: "archivo.pdf", originalName: "archivo.pdf", checksum });
+  digitalAssetFindFirst.mockResolvedValue({ id: "asset-1", productId: "product-1", tenantId: "t1", siteId: "s1", version: 1, fileName: "archivo.pdf", originalName: "archivo.pdf", mimeType: "application/pdf", checksum });
   getObjectMock.mockResolvedValue(payload);
   transactionMock.mockImplementation(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx));
   downloadGrantUpdate.mockResolvedValue({});
@@ -130,6 +133,25 @@ describe("Entrega digital del comprador — reglas y concurrencia", () => {
     await expect(downloadGrantFile("t1", "s1", "grant-1", rawToken)).resolves.toBeTruthy();
     expect(transactionMock).toHaveBeenCalledTimes(2);
     expect(downloadGrantUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("INC-12: descarga de comprador usa archivo temporal en streaming con checksum y limpia temporal", async () => {
+    const cleanup = vi.fn(async () => undefined);
+    streamObjectToTempFileMock.mockResolvedValueOnce({ filePath: "/tmp/fake.pdf", sizeBytes: payload.length, checksum, cleanup });
+    const result = await prepareBuyerGrantDownload("t1", "s1", "grant-1", rawToken, { ipHash: "ip" });
+    expect(streamObjectToTempFileMock).toHaveBeenCalledWith({ tenantId: "t1", siteId: "s1" }, "private", "t1/s1/product-1/archivo.pdf", checksum);
+    expect(result).toMatchObject({ filePath: "/tmp/fake.pdf", sizeBytes: payload.length, fileName: "archivo.pdf", mimeType: "application/pdf" });
+    expect(downloadGrantUpdate).toHaveBeenCalledWith({ where: { id: "grant-1" }, data: expect.objectContaining({ downloadsUsed: { increment: 1 } }) });
+    expect(downloadLogCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ status: "SUCCESS", bytes: payload.length }) });
+  });
+
+  it("INC-12: fallo de integridad en streaming limpia temporal, registra DENIED y no consume el límite", async () => {
+    const cleanup = vi.fn(async () => undefined);
+    streamObjectToTempFileMock.mockRejectedValueOnce(new AppError(409, "ASSET_CORRUPTED", "La integridad del archivo no coincide con su checksum"));
+    await expect(prepareBuyerGrantDownload("t1", "s1", "grant-1", rawToken)).rejects.toMatchObject({ code: "ASSET_CORRUPTED" });
+    expect(downloadGrantUpdate).not.toHaveBeenCalled();
+    expect(downloadLogCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ status: "DENIED", reason: "ASSET_CORRUPTED" }) });
+    void cleanup;
   });
 
   it("sin token válido no se descarga ni consume límites", async () => {

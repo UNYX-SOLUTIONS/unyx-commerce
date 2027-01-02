@@ -23,6 +23,7 @@ import { createProduct, deleteDigitalAsset, downloadDigitalAssetAdmin, getProduc
 import { saveBlobAsFile } from "@/utils/download";
 import { formatMoney } from "../utils/format";
 import { formatBytes } from "@/modules/comun/utils/labels";
+import { centsToDollarInput, parseDollarsToCents } from "@/utils/money";
 
 type Tab = "general" | "images" | "pricing" | "inventory" | "digital" | "related" | "seo" | "preview";
 const TABS: Array<{ id: Tab; label: string }> = [
@@ -82,6 +83,10 @@ export default function ProductEditorPage() {
   const uploadFileRef = useRef<File | null>(null);
   const assetIdsBeforeUploadRef = useRef<Set<string>>(new Set());
   const [relatedSelectorOpen, setRelatedSelectorOpen] = useState(false);
+  const [priceInput, setPriceInput] = useState(() => centsToDollarInput(defaultInput.priceCents));
+  const [compareAtInput, setCompareAtInput] = useState(() => centsToDollarInput(defaultInput.compareAtPriceCents));
+  const [priceError, setPriceError] = useState("");
+  const [compareAtError, setCompareAtError] = useState("");
   const digitalPolicy = readDigitalPolicy(form.attributes);
 
   const load = useCallback(async () => {
@@ -93,7 +98,11 @@ export default function ProductEditorPage() {
       void getUploadLimits(scope).then(setUploadLimits).catch(() => setUploadLimits(null));
       if (!isNew && id) {
         const p = await getProduct(scope, id);
-        setProduct(p); setForm(toInput(p));
+        const loaded = toInput(p);
+        setProduct(p); setForm(loaded);
+        setPriceInput(centsToDollarInput(loaded.priceCents));
+        setCompareAtInput(centsToDollarInput(loaded.compareAtPriceCents));
+        setPriceError(""); setCompareAtError("");
         setAssets(await listDigitalAssets(scope, id));
       }
     } catch (e) { showError(getApiErrorMessage(e, "No fue posible cargar el producto.")); }
@@ -104,6 +113,8 @@ export default function ProductEditorPage() {
   const validate = () => {
     if (!form.name.trim()) return "El nombre es obligatorio.";
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug)) return "El slug solo permite minúsculas, números y guiones.";
+    if (priceError) return priceError;
+    if (compareAtError) return compareAtError;
     if (form.priceCents != null && form.priceCents < 0) return "El precio no puede ser negativo.";
     if (form.type === "DIGITAL" && form.availability === "AVAILABLE" && form.priceCents == null) return "Un producto digital disponible debe tener precio confirmado; usa Próximamente o define el precio.";
     return "";
@@ -305,10 +316,46 @@ export default function ProductEditorPage() {
         </>}
 
         {tab === "pricing" && <>
-          <InfoBadge variant="info">Los precios se guardan en centavos (unidades menores) para evitar errores de punto flotante. La configuración fiscal queda preparada; el cálculo de impuestos no forma parte de esta fase.</InfoBadge>
+          <InfoBadge variant="info">Ingresa los precios en dólares con hasta 2 decimales (ej. 9.99). Se convierten exactamente a centavos enteros para backend/base de datos, evitando errores de punto flotante. La configuración fiscal queda preparada; el cálculo de impuestos no forma parte de esta fase.</InfoBadge>
           <div className="grid gap-4 md:grid-cols-3">
-            <div><label className={label}>Precio regular (centavos)</label><input type="number" min={0} className={input} value={form.priceCents ?? ""} onChange={(e) => setForm({ ...form, priceCents: e.target.value === "" ? null : Number(e.target.value) })} placeholder="Ej. 2400 = $24.00" /></div>
-            <div><label className={label}>Precio promocional (opcional)</label><input type="number" min={0} className={input} value={form.compareAtPriceCents ?? ""} onChange={(e) => setForm({ ...form, compareAtPriceCents: e.target.value === "" ? null : Number(e.target.value) })} /></div>
+            <div>
+              <label className={label}>Precio regular (USD)</label>
+              <input
+                inputMode="decimal"
+                className={`${input} ${priceError ? "border-rose-400" : ""}`}
+                value={priceInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setPriceInput(raw);
+                  const parsed = parseDollarsToCents(raw);
+                  if (!parsed.ok) { setPriceError(parsed.error); return; }
+                  setPriceError("");
+                  setForm((prev) => ({ ...prev, priceCents: parsed.cents }));
+                }}
+                placeholder="9.99"
+              />
+              <p className="mt-1 text-[10px] text-slate-500">{form.priceCents == null ? "Vacío = precio pendiente" : `Se guardará como ${form.priceCents} centavos`}</p>
+              {priceError && <p className="mt-1 text-[11px] text-rose-600">{priceError}</p>}
+            </div>
+            <div>
+              <label className={label}>Precio anterior / promocional (USD, opcional)</label>
+              <input
+                inputMode="decimal"
+                className={`${input} ${compareAtError ? "border-rose-400" : ""}`}
+                value={compareAtInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setCompareAtInput(raw);
+                  const parsed = parseDollarsToCents(raw);
+                  if (!parsed.ok) { setCompareAtError(parsed.error); return; }
+                  setCompareAtError("");
+                  setForm((prev) => ({ ...prev, compareAtPriceCents: parsed.cents }));
+                }}
+                placeholder="14.99"
+              />
+              <p className="mt-1 text-[10px] text-slate-500">{form.compareAtPriceCents == null ? "Sin precio anterior" : `Se guardará como ${form.compareAtPriceCents} centavos`}</p>
+              {compareAtError && <p className="mt-1 text-[11px] text-rose-600">{compareAtError}</p>}
+            </div>
             <div><label className={label}>Moneda</label><input className={input} maxLength={3} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} /></div>
           </div>
           <div className="grid gap-4 md:grid-cols-2">

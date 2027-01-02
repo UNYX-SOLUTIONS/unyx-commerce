@@ -1,3 +1,5 @@
+import { createReadStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
 import { type Request, type Response } from "express";
 import { z } from "zod";
 import { prisma } from "../../config/prisma.js";
@@ -5,8 +7,8 @@ import { AppError } from "../../middleware/errorHandler.js";
 import { getParam } from "../cms/cms.utils.js";
 import { sha256 } from "../commerce/commerce.tokens.js";
 import { customerLoginSchema, customerRegisterSchema } from "../commerce/commerce.schemas.js";
-import { downloadGrantFile, resolveDownloadToken } from "../commerce/fulfillment.service.js";
-import { detectContentType } from "../../storage/contentType.js";
+import { prepareBuyerGrantDownload, resolveDownloadToken } from "../commerce/fulfillment.service.js";
+import { detectFileContentType } from "../../storage/contentType.js";
 import { contentDispositionAttachment } from "../../utils/contentDisposition.js";
 import * as portal from "../commerce/portal.service.js";
 import type { PaymentScope } from "../payments/payments.service.js";
@@ -62,16 +64,22 @@ export async function downloadFile(req: Request, res: Response) {
   const scope = await publicScope(getParam(req, "siteKey"));
   const token = downloadToken(req);
   if (!token) throw new AppError(400, "DOWNLOAD_TOKEN_REQUIRED", "Token de descarga requerido");
-  const file = await downloadGrantFile(scope.tenantId, scope.siteId, getParam(req, "grantId"), token, { ipHash: sha256(`${req.ip ?? "unknown"}:${process.env.JWT_SECRET ?? ""}`) });
-  res.setHeader("Content-Type", detectContentType(file.buffer, file.fileName));
-  res.setHeader("Content-Length", String(file.buffer.length));
-  res.setHeader("Content-Disposition", contentDispositionAttachment(file.fileName));
-  res.setHeader("Cache-Control", "private, no-store");
-  res.setHeader("Pragma", "no-cache");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("X-Download-Kind", "buyer");
-  res.send(file.buffer);
+  const file = await prepareBuyerGrantDownload(scope.tenantId, scope.siteId, getParam(req, "grantId"), token, { ipHash: sha256(`${req.ip ?? "unknown"}:${process.env.JWT_SECRET ?? ""}`) });
+  try {
+    const contentType = await detectFileContentType(file.filePath, file.fileName);
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Length", String(file.sizeBytes));
+    res.setHeader("Content-Disposition", contentDispositionAttachment(file.fileName));
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Download-Kind", "buyer");
+    const stream = createReadStream(file.filePath);
+    try { await pipeline(stream, res); } catch (streamError) { if (!res.headersSent) throw streamError; res.destroy(streamError instanceof Error ? streamError : undefined); }
+  } finally {
+    await file.cleanup();
+  }
 }
 export async function redownloadByToken(req: Request, res: Response) {
   res.setHeader("Cache-Control", "private, no-store");

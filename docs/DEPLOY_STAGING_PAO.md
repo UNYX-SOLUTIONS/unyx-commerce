@@ -56,6 +56,22 @@ BFF_PUBLIC_MEDIA_BASE_URL=
 - **TTL de catálogo:** `BFF_CACHE_TTL_SECONDS` (default 15 s) controla la caché en memoria del BFF para site/pages/menus/catalog/categories/featured/product/related con ETag; cambios de precio, categorías o publicación en Commerce se reflejan tras expirar el TTL (≤15 s) y recargar; no requieren reconstruir frontend. No se cachean errores ni respuestas privadas. El frontend usa `cache: "no-store"` y no guarda catálogo en localStorage en modo Commerce.
 - **Proxies confiables / rate limiting:** `BFF_TRUST_PROXY` acepta únicamente `false`, `true` o una lista explícita de IPs/CIDR (rechaza hop-count/comodines al iniciar). En staging: `BFF_TRUST_PROXY=172.30.0.0/24` coincide con `PAO_INTERNAL_SUBNET` de la red privada Nginx→BFF; Nginx **conserva** el `X-Forwarded-For` saneado por Traefik (no agrega la IP interna) y el BFF resuelve la IP real del comprador (rightmost no confiable), evitando agrupar compradores bajo la IP interna de Nginx. No usar `BFF_TRUST_PROXY=true` en producción. Si se cambia `PAO_INTERNAL_SUBNET`, actualizar `BFF_TRUST_PROXY` al mismo CIDR. Verificar que Traefik sea el borde confiable y no confíe en XFF arbitrario de clientes (`forwardedHeaders.insecure` desactivado por defecto en Traefik).
 
+## 2.1 Automatización posterior a la configuración inicial
+
+Tras crear `.env.staging` y completar secretos en el VPS, el comando único de staging es:
+
+```bash
+cd /docker/pao-barzallo-dev
+git pull --ff-only
+bash deploy-staging.sh --check
+bash deploy-staging.sh
+bash deploy-staging.sh --status
+```
+
+`deploy-staging.sh` (reutiliza `scripts/deploy-common.sh`, sin duplicar el `deploy.sh` original del demo) valida entorno sin imprimir secretos, Compose (`config --quiet`), Docker, red Traefik, DNS, usa `flock`, construye imágenes versionadas por commit/tag, espera healthchecks, valida `/ready` autenticado y HTTPS, registra logs sin secretos en `.deploy-pao/staging/logs/`, evita rebuild si la misma versión ya está healthy (idempotente) y hace rollback a la imagen anterior si falla el arranque/verificación. Equivalente para producción: `deploy-production.sh` con `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY` (ver `DEPLOY_PRODUCTION_PAO.md`).
+
+**Flujos comerciales:** el BFF completo (auth comprador, carrito, checkout, pagos Sandbox, cuenta, descargas streaming, reservas/ICS) usa cookies `HttpOnly; Secure; SameSite=Lax` con sesión server-side, token CSRF y validación de `Origin` en mutaciones; los JWT/tokens opacos de Commerce viven solo en la sesión BFF (no en `localStorage`/`sessionStorage` ni en URLs). En esta fase el almacén de sesiones es en memoria: un reinicio del contenedor BFF invalida sesiones activas (el comprador debe iniciar sesión de nuevo); documentado como limitación MVP.
+
 ## 3. Procedimiento manual de primer despliegue (no ejecutar desde esta fase)
 
 1. **Verificar DNS y red Traefik (solo lectura):**
@@ -123,11 +139,11 @@ BFF_PUBLIC_MEDIA_BASE_URL=
 cd /docker/pao-barzallo-dev
 git pull --ff-only
 cd "Paola Barzallo Luxviajes/paola_luxviajes_demo"
-docker compose -f docker-compose.staging.yml --env-file .env.staging config --quiet
-docker compose -f docker-compose.staging.yml --env-file .env.staging build --pull
-docker compose -f docker-compose.staging.yml --env-file .env.staging up -d
-docker compose -f docker-compose.staging.yml --env-file .env.staging ps
+bash deploy-staging.sh --check
+bash deploy-staging.sh
+bash deploy-staging.sh --status
 ```
+El script ejecuta internamente `compose config --quiet`, `build --pull`, `up -d` y healthchecks/readiness/HTTPS con tag versionado; no ejecutar `docker compose config` sin `--quiet` con secretos reales.
 - No reemplazar `.env.staging` real ni reconstruir con secretos en build args. No tocar el proyecto/contenedores del demo existente.
 - Tras cambios de contenido/CMS o precio/categoría/publicación en Commerce no es necesario reconstruir el frontend: respetar TTL (`BFF_CACHE_TTL_SECONDS`) y recargar.
 
