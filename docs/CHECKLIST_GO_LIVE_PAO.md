@@ -37,3 +37,7 @@
 - [ ] 10D: Datafast configurado en Commerce DEV (Sandbox, credenciales propias cifradas; sin PAN/CVV), bloqueo producción verificado, `shopperResultUrl` DEV `https://dev.pbarzallo.unyxsolutions.com/checkout/resultado` y PROD `https://www.paobarzallo.com/checkout/resultado`.
 - [ ] 10D: checkout invitado crea CheckoutSession + Payment antes del pedido; pendiente/rechazado/expirado no crean pedido; aprobado crea un único pedido, permisos/outbox y recuperación admin si falla; importe/moneda/ambiente validados.
 - [ ] 10D: Pao muestra widget oficial Datafast, estados y reintento, número de pedido solo tras confirmación, oferta de activación y descargas; textos técnicos y etiquetas duplicadas ausentes; migración 20270102210000 aplicada en DEV y validada en PROD solo con autorización.
+
+- [ ] 10D.1: confirmar en STAGING subtotal/impuestos/total coherentes (IVA incluido 999 -> total 999; exclusivo 13% -> 1129), CheckoutSession 201, sin TAX_CONFIG_INVALID.
+- [ ] 10D.1: imágenes cargan desde API Commerce en catálogo, ficha, carrito, checkout y resumen; `/api/uploads/...` en dominio Pao devuelve 404 JSON; Nginx DEV/PROD con `location /api/` y `nginx -t` OK.
+- [ ] 10D.1: carrito/checkout sin “Calculado en checkout” engañoso, sin “PDF digital · PDF digital”, metadata HTML Pao, preload hero en `/`; logs sin GET `/pages/shop` 404 y sin doble secuencia inicial de carrito; carritos existentes conservados.

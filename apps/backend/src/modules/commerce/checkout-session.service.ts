@@ -7,6 +7,7 @@ import { decryptSecretJson } from "../payments/payments.crypto.js";
 import type { SiteScope } from "../cms/scope.js";
 import { buildCartContexts, resolveCartByToken } from "./commerce.cart.service.js";
 import { computeCartState } from "./commerce.checkout.js";
+import { computeLineTax } from "./commerce.tax.js";
 import { deriveOrderAccessToken, sha256 } from "./commerce.tokens.js";
 import { publicOrder } from "./commerce.orders.service.js";
 import {
@@ -46,27 +47,23 @@ export interface CheckoutTaxBreakdown {
   totalCents: number;
 }
 
-export function computeCheckoutTaxBreakdown(lines: Array<{ subtotalCents: number; taxCents: number; totalCents: number; taxConfig: unknown }>): CheckoutTaxBreakdown {
+export function computeCheckoutTaxBreakdown(lines: Array<{ subtotalCents: number; discountCents?: number; taxCents: number; totalCents: number; taxConfig: unknown }>): CheckoutTaxBreakdown {
   let base0Cents = 0;
   let baseImpCents = 0;
   let ivaCents = 0;
+  let totalCents = 0;
   for (const line of lines) {
-    const cfg = line.taxConfig && typeof line.taxConfig === "object" ? (line.taxConfig as Record<string, unknown>) : null;
-    if (!cfg || cfg.taxable === false) {
-      base0Cents += line.subtotalCents;
-      continue;
+    const net = Math.max(0, line.subtotalCents - (line.discountCents ?? 0));
+    const expected = computeLineTax(net, line.taxConfig);
+    if (expected.issue) throw new AppError(409, expected.issue, "La configuración tributaria del producto está incompleta.");
+    if (expected.taxCents !== line.taxCents || expected.totalCents !== line.totalCents) {
+      throw new AppError(409, "TAX_CONFIG_INVALID", "El desglose tributario del carrito no coincide con el total");
     }
-    if (cfg.pricesIncludeTax === true) {
-      const grossBase = line.subtotalCents - line.taxCents;
-      if (grossBase < 0) throw new AppError(409, "TAX_CONFIG_INVALID", "El desglose tributario del carrito no es válido");
-      baseImpCents += grossBase;
-      ivaCents += line.taxCents;
-    } else {
-      baseImpCents += line.subtotalCents;
-      ivaCents += line.taxCents;
-    }
+    base0Cents += expected.base0Cents;
+    baseImpCents += expected.baseImpCents;
+    ivaCents += expected.ivaCents;
+    totalCents += expected.totalCents;
   }
-  const totalCents = lines.reduce((sum, line) => sum + line.totalCents, 0);
   if (base0Cents + baseImpCents + ivaCents !== totalCents) {
     throw new AppError(409, "TAX_CONFIG_INVALID", "El desglose tributario del carrito no coincide con el total");
   }
@@ -147,6 +144,7 @@ export function checkoutSessionView(scope: { tenantId: string; siteId: string },
     baseImpCents: session.baseImpCents,
     ivaCents: session.ivaCents,
     totalCents: session.totalCents,
+    taxIncluded: session.taxCents > 0 && session.subtotalCents - session.discountCents === session.totalCents,
     itemCount: session.itemCount,
     expiresAt: session.expiresAt.toISOString(),
     items: items.map((item) => ({
@@ -596,6 +594,7 @@ export async function reconcileApprovedCheckoutSessions(scope: { tenantId: strin
 }
 
 export { publicOrder };
+
 
 
 

@@ -154,5 +154,5 @@ export async function mergeGuestCart(scope: SiteScope, customerId: string, token
 }
 
 export function emptySummary(): CartSummary {
- return { currency: "USD", subtotalCents: 0, discountCents: 0, taxCents: 0, totalCents: 0, itemCount: 0, lines: [], issues: [], priceChanged: false, canCheckout: false };
+ return { currency: "USD", subtotalCents: 0, discountCents: 0, taxCents: 0, totalCents: 0, itemCount: 0, lines: [], issues: [], priceChanged: false, canCheckout: false, base0Cents: 0, baseImpCents: 0, ivaCents: 0, taxIncluded: false };
 }

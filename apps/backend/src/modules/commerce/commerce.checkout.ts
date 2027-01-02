@@ -1,5 +1,6 @@
 import type { Product } from "@prisma/client";
 import { evaluateProductOffer } from "./commerce.pricing.js";
+import { computeLineTax } from "./commerce.tax.js";
 import { publicProductRecord } from "./commerce.service.js";
 
 export interface CartLineInput { id: string; productId: string; variantId?: string | null; quantity: number; unitPriceCents?: number | null; currency?: string }
@@ -8,11 +9,12 @@ export interface ComputedLine {
   cartItemId: string; productId: string; variantId: string | null; quantity: number;
   productName: string; productType: string; sku: string | null; imageUrl: string | null;
   unitPriceCents: number | null; currency: string; subtotalCents: number; discountCents: number; taxCents: number; totalCents: number;
-  taxConfig: unknown; digitalAssetId: string | null; digitalAssetVersion: number | null; issues: CartIssue[]; priceChanged: boolean;
+  taxConfig: unknown; base0Cents: number; baseImpCents: number; ivaCents: number; digitalAssetId: string | null; digitalAssetVersion: number | null; issues: CartIssue[]; priceChanged: boolean;
 }
 export interface CartSummary {
   currency: string; subtotalCents: number; discountCents: number; taxCents: number; totalCents: number;
   itemCount: number; lines: ComputedLine[]; issues: CartIssue[]; priceChanged: boolean; canCheckout: boolean;
+  base0Cents: number; baseImpCents: number; ivaCents: number; taxIncluded: boolean;
 }
 
 export interface DigitalInfo { assetId: string; version: number }
@@ -24,25 +26,9 @@ export interface CartProductContext {
   activeDigitalExists: boolean;
 }
 
-function roundHalfUp(numerator: number, denominator: number): number {
-  return Math.floor((numerator * 2 + denominator) / (denominator * 2));
-}
-
 export function computeTax(subtotalCents: number, taxConfig: unknown): { taxCents: number; totalCents: number; issue: string | null } {
-  if (!taxConfig || typeof taxConfig !== "object") return { taxCents: 0, totalCents: subtotalCents, issue: null };
-  const cfg = taxConfig as Record<string, unknown>;
-  if (cfg.taxable === false) return { taxCents: 0, totalCents: subtotalCents, issue: null };
-  const rateBps = typeof cfg.taxRateBps === "number" ? cfg.taxRateBps : null;
-  if (rateBps === null || !Number.isInteger(rateBps) || rateBps < 0 || rateBps > 10000) {
-    return { taxCents: 0, totalCents: subtotalCents, issue: "TAX_CONFIG_INCOMPLETE" };
-  }
-  const pricesIncludeTax = cfg.pricesIncludeTax === true;
-  if (pricesIncludeTax) {
-    const taxCents = rateBps === 0 ? 0 : roundHalfUp(subtotalCents * rateBps, 10000 + rateBps);
-    return { taxCents, totalCents: subtotalCents, issue: null };
-  }
-  const taxCents = roundHalfUp(subtotalCents * rateBps, 10000);
-  return { taxCents, totalCents: subtotalCents + taxCents, issue: null };
+  const breakdown = computeLineTax(subtotalCents, taxConfig);
+  return { taxCents: breakdown.taxCents, totalCents: breakdown.totalCents, issue: breakdown.issue };
 }
 
 export function computeCartState(lines: CartLineInput[], contexts: Map<string, CartProductContext>): CartSummary {
@@ -55,7 +41,7 @@ export function computeCartState(lines: CartLineInput[], contexts: Map<string, C
     const issues: CartIssue[] = [];
     if (!ctx) {
       issues.push({ code: "PRODUCT_NOT_AVAILABLE", message: "El producto ya no está disponible.", productId: line.productId });
-      computed.push({ cartItemId: line.id, productId: line.productId, variantId: line.variantId ?? null, quantity: line.quantity, productName: "Producto no disponible", productType: "DIGITAL", sku: null, imageUrl: null, unitPriceCents: null, currency, subtotalCents: 0, discountCents: 0, taxCents: 0, totalCents: 0, taxConfig: null, digitalAssetId: null, digitalAssetVersion: null, issues, priceChanged: false });
+      computed.push({ cartItemId: line.id, productId: line.productId, variantId: line.variantId ?? null, quantity: line.quantity, productName: "Producto no disponible", productType: "DIGITAL", sku: null, imageUrl: null, unitPriceCents: null, currency, subtotalCents: 0, discountCents: 0, taxCents: 0, totalCents: 0, taxConfig: null, base0Cents: 0, baseImpCents: 0, ivaCents: 0, digitalAssetId: null, digitalAssetVersion: null, issues, priceChanged: false });
       allIssues.push(...issues);
       continue;
     }
@@ -86,18 +72,19 @@ export function computeCartState(lines: CartLineInput[], contexts: Map<string, C
     if (product.type === "BOOKABLE_SERVICE") issues.push({ code: "BOOKING_REQUIRED", message: "Este servicio requiere reservar un horario; la compra directa no está habilitada.", productId: line.productId });
     if (product.type === "PHYSICAL") issues.push({ code: "PHYSICAL_FULFILLMENT_NOT_IMPLEMENTED", message: "Los productos físicos requieren configuración de envío/inventario pendiente.", productId: line.productId });
     const subtotal = (unitPriceCents ?? 0) * line.quantity;
-    const tax = computeTax(subtotal, pub.taxConfig);
+    const discount = 0;
+    const tax = computeLineTax(subtotal - discount, pub.taxConfig);
     if (tax.issue) issues.push({ code: tax.issue, message: "La configuración tributaria del producto está incompleta.", productId: line.productId });
     if (line.unitPriceCents != null && unitPriceCents != null && line.unitPriceCents !== unitPriceCents) priceChanged = true;
     if (line.currency && line.currency !== currencyVal) priceChanged = true;
     currency = currencyVal;
     const productName = String(pub.name ?? product.name);
-    const lineTotal = subtotal + tax.taxCents;
     computed.push({
       cartItemId: line.id, productId: product.id, variantId: line.variantId ?? null, quantity: line.quantity,
       productName, productType: product.type, sku: product.sku, imageUrl, unitPriceCents, currency: currencyVal,
-      subtotalCents: subtotal, discountCents: 0, taxCents: tax.taxCents, totalCents: lineTotal,
-      taxConfig: pub.taxConfig ?? null, digitalAssetId: product.type === "DIGITAL" ? digital?.assetId ?? null : null,
+      subtotalCents: subtotal, discountCents: discount, taxCents: tax.taxCents, totalCents: tax.totalCents,
+      taxConfig: pub.taxConfig ?? null, base0Cents: tax.base0Cents, baseImpCents: tax.baseImpCents, ivaCents: tax.ivaCents,
+      digitalAssetId: product.type === "DIGITAL" ? digital?.assetId ?? null : null,
       digitalAssetVersion: product.type === "DIGITAL" ? digital?.version ?? null : null, issues,
       priceChanged: Boolean(line.unitPriceCents != null && unitPriceCents != null && line.unitPriceCents !== unitPriceCents),
     });
@@ -107,5 +94,14 @@ export function computeCartState(lines: CartLineInput[], contexts: Map<string, C
   const discountCents = 0;
   const taxCents = computed.reduce((s, l) => s + l.taxCents, 0);
   const totalCents = computed.reduce((s, l) => s + l.totalCents, 0);
-  return { currency, subtotalCents, discountCents, taxCents, totalCents, itemCount: computed.reduce((s, l) => s + l.quantity, 0), lines: computed, issues: allIssues, priceChanged, canCheckout: lines.length > 0 && allIssues.length === 0 && !priceChanged };
+  const base0Cents = computed.reduce((s, l) => s + l.base0Cents, 0);
+  const baseImpCents = computed.reduce((s, l) => s + l.baseImpCents, 0);
+  const ivaCents = computed.reduce((s, l) => s + l.ivaCents, 0);
+  const taxableLines = computed.filter((l) => l.taxCents > 0 || l.baseImpCents > 0);
+  const taxIncluded = taxableLines.length > 0 && taxableLines.every((l) => {
+    const cfg = l.taxConfig && typeof l.taxConfig === "object" ? l.taxConfig as Record<string, unknown> : null;
+    return cfg?.pricesIncludeTax === true || l.taxCents === 0;
+  }) && subtotalCents - discountCents === totalCents;
+  return { currency, subtotalCents, discountCents, taxCents, totalCents, itemCount: computed.reduce((s, l) => s + l.quantity, 0), lines: computed, issues: allIssues, priceChanged, canCheckout: lines.length > 0 && allIssues.length === 0 && !priceChanged, base0Cents, baseImpCents, ivaCents, taxIncluded };
 }
+

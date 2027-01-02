@@ -5,6 +5,15 @@
 
 ## Estado por bloque
 
+### 10D.1 — Estabilización checkout y storefront en STAGING (2026-01-02)
+- [x] **INC-33 (P0):** causa raíz `TAX_CONFIG_INVALID`: `computeCartState` sumaba impuesto incluido dos veces; 999 con IVA 15% incluido -> IVA 130, total correcto 999 (el 13% observado era 130/999). Fuente única `commerce.tax.ts`; pruebas 999+130 incluido/exclusivo (1129 con 13% exclusivo), tasas, exento, cantidades, descuento y redondeo; validación tributaria conservada.
+- [x] **INC-34:** BFF resuelve imágenes públicas en todas las respuestas comerciales (carrito/checkout/pedido/items) usando `BFF_PUBLIC_MEDIA_BASE_URL`/origen Commerce; Nginx `/api/` responde 404 JSON (sin fallback HTML) en DEV/PROD; sin proxy/SSRF ni cambios CORP/CORS.
+- [x] **INC-35:** allowlist de errores funcionales Commerce en BFF (tax, carrito, sesión expirada, pagos, proveedor, idempotencia); desconocidos degradados sin filtrar detalles; frontend con mensajes comprensibles.
+- [x] **INC-36:** impuestos incluidos etiquetados, sin duplicar “PDF digital”, placeholders consistentes, metadata HTML de Pao y preload hero en `/` y `/demo`.
+- [x] **INC-37:** Shop dinámico sin llamada `/pages/shop`; sin contenido automático.
+- [x] **INC-38:** deduplicación en vuelo de `ensureCart`/`refreshCart`; persistencia auditada sin borrado de carritos.
+- [x] Validaciones locales: Commerce `commerceCheckout` 9/9, `checkoutSession` 3/3, `datafastProvider` 6/6, typecheck/lint/build backend/frontend, frontend tests 39/39; Pao typecheck/build frontend/BFF, tests raíz 85/85, BFF 49/49 (integración Nginx+BFF 11/11), deploy 10/10. **Pendiente VPS/STAGING:** confirmar total 999/1129 real, imágenes, logs sin `/pages/shop`/doble cart, `nginx -t` y pruebas con PostgreSQL/Sandbox real.
+
 ### 10D — Datafast y cierre del flujo comercial (2026-01-02)
 - [x] Auditoría Luxviajes (solo lectura) y contrato Datafast documentados; sin credenciales Luxviajes ni cambios en ese repo.
 - [x] Commerce: migración aditiva CheckoutSession/History y Payment/Event sin pedido; adaptador Datafast multitenant con credenciales cifradas/enmascaradas, bloqueo producción, verificación server-to-server y mapeo de estados; pruebas 6/6 + tax/view 3/3.

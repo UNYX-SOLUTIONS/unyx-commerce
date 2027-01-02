@@ -119,3 +119,8 @@ No ejecutar `docker compose config` sin `--quiet`, ni `env`/`printenv`/`docker i
 - Aplicar en Commerce la migración aditiva `20270102210000_phase10d_datafast_checkout` mediante el flujo normal de `deploy.sh`; no borra pedidos/pagos históricos.
 - Configurar Datafast SANDBOX en Commerce DEV (Pagos > Métodos de pago): `entityId`, `bearerToken`, `merchantId`, `terminalId`, `shopperResultUrl=https://dev.pbarzallo.unyxsolutions.com/checkout/resultado` (https), opcional `baseUrl` test o timeout; nunca PAN/CVV; producción bloqueada.
 - Pao no requiere variables Datafast: el BFF almacena token de sesión de checkout y el frontend recibe `checkoutId`/`widgetBaseUrl`/`shopperResultUrl` públicos. Verificar que CheckoutPage muestra datos de facturación/impuestos, PaymentPage carga widget oficial y CheckoutResultPage solo muestra número de pedido tras `APPROVED`; probar pendiente/rechazado/reintento y recuperación admin de pagos aprobados sin pedido.
+
+## 11. Fase 10D.1 — Verificación de estabilización (sin migración nueva)
+- Tras desplegar Commerce y Pao DEV, validar: `POST /api/v1/storefront/sites/pao-barzallo/checkout/sessions` no devuelve `TAX_CONFIG_INVALID`; carrito con IVA incluido 15% sobre 999 muestra impuestos 130 (incluidos) y total 999; caso exclusivo 13% coherente 999+130=1129 también es aceptado; si el total cambió el frontend recibe `CART_PRICE_CHANGED` y solicita confirmar.
+- Verificar que las imágenes del carrito/checkout usan `https://api.dev.commerce.unyxsolutions.com/api/uploads/...`, que `/api/uploads/...` en dominio Pao devuelve 404 JSON y que `nginx -t` es válido en el contenedor frontend.
+- Confirmar logs sin `GET /pages/shop` 404 ni doble secuencia inicial de carrito; `ensureCart` deduplica en vuelo. No hay migración nueva en 10D.1.

@@ -11,14 +11,15 @@ Workspace.
 
 ## Documentación
 
-- [Documento maestro funcional v0.26](docs/UNYX_Commerce_Documento_Maestro_v0.26.md)
+- [Documento maestro funcional v0.27](docs/UNYX_Commerce_Documento_Maestro_v0.27.md)
+- [Fase 10D.1 — Estabilización checkout y storefront Pao](docs/FASE10D1_ESTABILIZACION_CHECKOUT.md)
 - [Fase 10D — Datafast y checkout del flujo comercial](docs/FASE10D_DATAFAST_CHECKOUT.md)
 - [Auditoría Datafast Luxviajes (solo lectura)](docs/AUDITORIA_DATAFAST_LUXVIAJES.md)
 - [Contrato proveedor Datafast](docs/CONTRATO_PROVEEDOR_DATAFAST.md)
 - [Fase 10C — correcciones derivadas de la validación real en staging](docs/FASE10C_CORRECCIONES_STAGING.md)
 - [Fase 10B — rectificación: Pao Barzallo independiente y limpieza selectiva de Commerce](docs/FASE10B_RECTIFICACION_PAO_INDEPENDIENTE.md)
 - [Plan de lanzamiento Pao Barzallo (Fase 10A consolidada)](docs/PLAN_LANZAMIENTO_PAO_BARZALLO.md)
-- [Matriz de incidencias Pao/Commerce INC-01..32](docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md)
+- [Matriz de incidencias Pao/Commerce INC-01..38](docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md)
 - [Validación MVP Pao](docs/VALIDACION_MVP_PAO.md)
 - [Progreso lanzamiento Pao](docs/PROGRESO_LANZAMIENTO_PAO.md)
 - [Despliegue producción Pao (preparado)](docs/DEPLOY_PRODUCTION_PAO.md)
@@ -288,4 +289,5 @@ de empresa/sitio del Topbar permite al superadministrador cambiar de cliente.
 - **Docker:** diagnóstico ejecutado: sin ejecutable Docker, sin Docker Desktop/CLI/daemon/contexto, WSL2 no instalado, sin Podman/Rancher. Validación Docker **bloqueada**, no aprobada; se requiere host autorizado con Docker. No se reinstaló ni modificó el sistema; no se tocó VPS/DNS/producción. Ver `docs/VALIDACION_DOCKER_FASE9A_1.md`.
 - **UNYX Storage:** contrato real S08 revisado e implementado en `UnyxStorageProvider` (multipart X-API-Key, idempotencia, checksums, descarga, delete, stats, proyecto validado). Configuración cifrada por tenant/sitio, `StorageObject`, panel Configuración → Almacenamiento con permisos, migración dry-run/run/rollback sin borrar originales. Pruebas con mock contractual y archivos ficticios; prueba contra servicio/R2 reales pendiente de URL/API Key de proyecto de pruebas.
 - **Estado:** lint/type-check/tests/build/prisma validate ejecutados localmente; validación Docker y UNYX Storage real **no** declaradas aprobadas. No producción.
+
 

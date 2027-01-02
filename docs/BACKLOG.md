@@ -1,7 +1,17 @@
 # Backlog de UNYX Commerce
 
-Actualizado: 2026-01-02 (Fase 10D — Datafast y checkout del flujo comercial Pao).
-Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.26.md`, `docs/FASE10D_DATAFAST_CHECKOUT.md`, `docs/AUDITORIA_DATAFAST_LUXVIAJES.md`, `docs/CONTRATO_PROVEEDOR_DATAFAST.md`, `docs/PROGRESO_LANZAMIENTO_PAO.md`, `docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`.
+Actualizado: 2026-01-02 (Fase 10D.1 — estabilización checkout y storefront Pao).
+Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.27.md`, `docs/FASE10D1_ESTABILIZACION_CHECKOUT.md`, `docs/FASE10D_DATAFAST_CHECKOUT.md`, `docs/PROGRESO_LANZAMIENTO_PAO.md`, `docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`.
+
+## Fase 10D.1 — Estabilización checkout y storefront Pao (2026-01-02)
+
+- [x] INC-33: `TAX_CONFIG_INVALID` en STAGING por doble suma del IVA incluido en `computeCartState` (precio 999 con IVA 15% incluido: impuesto 130, total correcto 999; el 13% observado era 130/999). Fuente única `commerce.tax.ts`; `computeCheckoutTaxBreakdown` valida contra ella; pruebas 999+130 incluido/exclusivo (1129 con 13%), tasa 0, 12%, exento, cantidades, descuento y redondeo. Sin cambio de configuración fiscal ni migración.
+- [x] INC-34: imágenes de carrito/checkout relativas `/api/uploads/...`; BFF resuelve URLs en respuestas comerciales con `BFF_PUBLIC_MEDIA_BASE_URL`/origen Commerce (solo público `/api/uploads`/`/uploads`, sin proxy/SSRF/CORP); Nginx `/api/` 404 JSON evita fallback HTML; pruebas integración con imagen relativa y `/api/uploads` 404.
+- [x] INC-35: allowlist segura de códigos funcionales Commerce en BFF (TAX_CONFIG_INVALID, CART_*, CHECKOUT_SESSION_*, PAYMENT_*, IDEMPOTENCY_*, etc.); desconocidos se degradan a UPSTREAM_* y logs internos con `upstreamCode` sanitizado; mensajes comprensibles en frontend.
+- [x] INC-36: impuestos reales y etiqueta “(incluidos)”, sin “PDF digital · PDF digital”, placeholder de imagen consistente en carrito/checkout/pago/resultado, metadata HTML Pao sin “Propuesta comercial | UNYX Solutions”, preload hero para `/` y `/demo`.
+- [x] INC-37: CMS Shop dinámico; eliminada solicitud `/pages/shop` que generaba 404; sin autocreación de contenido.
+- [x] INC-38: auditada duplicidad inicial de cart; `ensureCart()` y `refreshCart` coalescen solicitudes concurrentes; BFF conserva sesión/carrito; sin borrar carritos.
+- [x] Pruebas: Commerce `commerceCheckout.test` 9/9, `checkoutSession.test` 3/3, `datafastProvider.test` 6/6; backend typecheck/lint/build; frontend typecheck/lint/test 39/39/build. Pao typecheck/build, tests raíz 85/85, BFF 49/49 (integración Nginx+BFF 11/11), deploy 10/10. Migración nueva: ninguna.
 
 ## Fase 10D — Datafast, checkout y cierre del flujo comercial (2026-01-02)
 

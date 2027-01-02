@@ -4,10 +4,10 @@ import { checkoutSessionView, computeCheckoutTaxBreakdown } from "../src/modules
 describe("Fase 10D — snapshot tributario y vista pública de checkout", () => {
   it("desglosa impuestos desde la configuración fiscal (incluido en precio) sin tarifas hardcodeadas", () => {
     const breakdown = computeCheckoutTaxBreakdown([
-      { subtotalCents: 1000, taxCents: 120, totalCents: 1000, taxConfig: { taxRateBps: 1200, pricesIncludeTax: true } },
+      { subtotalCents: 1000, taxCents: 130, totalCents: 1000, taxConfig: { taxRateBps: 1500, pricesIncludeTax: true } },
       { subtotalCents: 500, taxCents: 0, totalCents: 500, taxConfig: { taxable: false } },
     ]);
-    expect(breakdown).toEqual({ baseImpCents: 880, ivaCents: 120, base0Cents: 500, totalCents: 1500 });
+    expect(breakdown).toEqual({ baseImpCents: 870, ivaCents: 130, base0Cents: 500, totalCents: 1500 });
     expect(breakdown.base0Cents + breakdown.baseImpCents + breakdown.ivaCents).toBe(breakdown.totalCents);
   });
 
