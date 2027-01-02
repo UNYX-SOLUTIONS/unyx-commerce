@@ -1,6 +1,8 @@
 import { createHash, createHmac } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { access, mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { env } from "../config/env.js";
 import { getPrivateUploadRoot, getUploadRoot } from "../config/uploads.js";
 import { AppError } from "../middleware/errorHandler.js";
@@ -68,6 +70,7 @@ export interface StorageProvider {
   readonly name: string;
   put(visibility: StorageVisibility, key: string, data: Buffer, options?: StoragePutOptions): Promise<StoragePutResult>;
   get(visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<Buffer>;
+  getStream?(visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<Readable>;
   delete(visibility: StorageVisibility, key: string, options?: StorageDeleteOptions): Promise<void>;
   inspectRemote?(visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<StorageRemoteInfo>;
   healthCheck(): Promise<StorageHealth>;
@@ -129,6 +132,17 @@ export class LocalStorageProvider implements StorageProvider {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new AppError(404, "FILE_NOT_FOUND", "Archivo no encontrado");
       throw error;
     }
+  }
+
+  async getStream(visibility: StorageVisibility, key: string): Promise<Readable> {
+    const target = safeResolve(this.root(visibility), key);
+    try {
+      await access(target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new AppError(404, "FILE_NOT_FOUND", "Archivo no encontrado");
+      throw error;
+    }
+    return createReadStream(target);
   }
 
   async delete(visibility: StorageVisibility, key: string): Promise<void> {
@@ -254,6 +268,18 @@ export class S3CompatibleStorageProvider implements StorageProvider {
       const objectKey = options?.remoteId ?? this.objectKey(visibility, key);
       const response = await this.signedRequest("GET", objectKey);
       return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      if (error instanceof AppError && error.status === 404) throw new AppError(404, "FILE_NOT_FOUND", "Archivo no encontrado");
+      throw error;
+    }
+  }
+
+  async getStream(visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<Readable> {
+    try {
+      const objectKey = options?.remoteId ?? this.objectKey(visibility, key);
+      const response = await this.signedRequest("GET", objectKey);
+      if (!response.body) throw new AppError(502, "STORAGE_S3_EMPTY_RESPONSE", "El almacenamiento S3 no devolvió contenido");
+      return Readable.fromWeb(response.body as never);
     } catch (error) {
       if (error instanceof AppError && error.status === 404) throw new AppError(404, "FILE_NOT_FOUND", "Archivo no encontrado");
       throw error;
@@ -487,6 +513,31 @@ export class UnyxStorageProvider implements StorageProvider {
     }
     void key;
     return buffer;
+  }
+
+  async getStream(visibility: StorageVisibility, _key: string, options?: StorageGetOptions): Promise<Readable> {
+    if (!options?.remoteId) throw new AppError(409, "UNYX_STORAGE_REMOTE_ID_REQUIRED", "El archivo no tiene identificador remoto de UNYX Storage");
+    const representation = options.representation ?? (visibility === "private" ? "original" : "primary");
+    const candidates = visibility === "private" ? [representation] : [...new Set([representation, "primary", "original"])];
+    let response: Response | null = null;
+    let lastError: unknown = null;
+    const streamTimeoutMs = Math.max(this.config.timeoutMs, 1_800_000);
+    for (const candidate of candidates) {
+      try {
+        response = await this.request("GET", `/api/v1/files/${encodeURIComponent(options.remoteId)}/download?representation=${encodeURIComponent(candidate)}`, {}, streamTimeoutMs);
+        break;
+      } catch (error) {
+        lastError = error;
+        if (error instanceof AppError && error.status === 404) continue;
+        throw error;
+      }
+    }
+    if (!response) {
+      if (lastError instanceof AppError) throw lastError;
+      throw new AppError(404, "FILE_NOT_FOUND", "Archivo no encontrado en UNYX Storage");
+    }
+    if (!response.body) throw new AppError(502, "UNYX_STORAGE_EMPTY_RESPONSE", "UNYX Storage no devolvió contenido para el archivo");
+    return Readable.fromWeb(response.body as never);
   }
 
   async delete(_visibility: StorageVisibility, _key: string, options?: StorageDeleteOptions): Promise<void> {

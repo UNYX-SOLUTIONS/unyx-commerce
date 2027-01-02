@@ -11,6 +11,8 @@
 > **Actualización Fase 9B.2 (2027-01-01):** el mismo `git pull && bash deploy.sh` aplica la migración de límites/deletion jobs y las variables nuevas tienen default (sin editar `.env.staging`). Incluye Content-Type real de imágenes optimizadas, metadatos, slugs, selector de categorías, política digital real, subida de PDF con timeout separado/progreso/cancelación, eliminación segura y reconciliación dry-run. Ver `docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md` y `docs/VALIDACION_FASE9B_2.md`.
 >
 > **Actualización Fase 9B.3 (2027-01-01):** corrige el falso positivo de migraciones: `migrate.sh` usa siempre la imagen backend objetivo (tag explícito no sobrescribible por `.env`) y valida por nombre/checksum repositorio↔imagen↔`_prisma_migrations`; `deploy.sh` no hace no-op con migraciones pendientes y reconcilia con respaldo verificado; `--check`/`--status` muestran el estado de consistencia. Recuperación de staging con `git pull && bash deploy.sh`. Ver `docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md` y `docs/VALIDACION_FASE9B_3.md`.
+>
+> **Actualización Fase 9B.4 (2026-01-02):** corrige la descarga admin (cliente autenticado + Blob/progreso, streaming privado con SHA-256/headers seguros), elimina JWT de sesión de URLs, rechaza tokens en query, redacta credenciales en logs backend/Nginx (`unyx_safe`) y añade `VITE_DOWNLOAD_TIMEOUT_MS` opcional. Sin migraciones Prisma; el despliegue sigue siendo `git pull && bash deploy.sh`. Ver `docs/FASE9B_4_SEGURIDAD_DESCARGAS_DIGITALES.md` y `docs/VALIDACION_FASE9B_4.md`.
 
 ## 1. Separación de entornos
 

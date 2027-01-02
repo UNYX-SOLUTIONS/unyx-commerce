@@ -8,10 +8,12 @@ ARG VITE_API_URL
 ARG VITE_APP_NAME
 ARG VITE_PAO_PREVIEW_URL
 ARG VITE_UPLOAD_TIMEOUT_MS
+ARG VITE_DOWNLOAD_TIMEOUT_MS
 ENV VITE_API_URL=${VITE_API_URL}
 ENV VITE_APP_NAME=${VITE_APP_NAME}
 ENV VITE_PAO_PREVIEW_URL=${VITE_PAO_PREVIEW_URL}
 ENV VITE_UPLOAD_TIMEOUT_MS=${VITE_UPLOAD_TIMEOUT_MS}
+ENV VITE_DOWNLOAD_TIMEOUT_MS=${VITE_DOWNLOAD_TIMEOUT_MS}
 
 COPY package.json ./
 COPY pnpm-workspace.yaml ./
@@ -38,6 +40,7 @@ RUN pnpm --filter @unyx-commerce/frontend build
 FROM nginx:alpine
 
 COPY --from=builder /workspace/apps/frontend/dist /usr/share/nginx/html
+COPY apps/frontend/nginx-logging.conf /etc/nginx/conf.d/00-unyx-logging.conf
 COPY apps/frontend/nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 80

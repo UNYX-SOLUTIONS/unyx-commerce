@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { CheckCircle2, KeyRound, ShieldCheck } from "lucide-react";
 import Card from "@/components/common/Card";
 import InputField from "@/components/common/InputField";
@@ -10,14 +10,21 @@ import { getApiErrorMessage } from "@/utils/apiError";
 import { acceptAdminAccess } from "@/modules/clientes/services/tenantService";
 
 export default function AdminAccessAcceptPage() {
-  const [searchParams] = useSearchParams();
-  const token = searchParams.get("token") ?? "";
+  // El token de activación/restablecimiento es de alcance limitado (no es JWT de sesión) y se
+  // conserva solo en memoria; se retira de la barra de direcciones/historial para evitar filtraciones.
+  const [token] = useState(() => new URLSearchParams(window.location.search).get("token") ?? "");
   const { showError } = useToast();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<{ email: string; message: string } | null>(null);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (token && window.location.search) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, [token]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

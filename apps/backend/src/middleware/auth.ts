@@ -14,19 +14,50 @@ export function signToken(
   );
 }
 
+const SENSITIVE_QUERY_KEYS = ["token", "access_token", "refresh_token", "jwt", "auth", "authorization", "id_token"] as const;
+
+function hasTokenInQuery(req: Request): boolean {
+  const query = req.query as Record<string, unknown> | undefined;
+  if (!query || typeof query !== "object") return false;
+  return SENSITIVE_QUERY_KEYS.some((key) => {
+    const value = query[key];
+    if (typeof value === "string") return value.trim().length > 0;
+    if (Array.isArray(value)) return value.some((item) => typeof item === "string" && item.trim().length > 0);
+    return false;
+  });
+}
+
+function bearerTokenFromHeader(req: Request): string {
+  const header = req.headers.authorization;
+  if (typeof header !== "string") return "";
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  return match ? match[1]!.trim() : "";
+}
+
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const token = req.headers.authorization?.replace("Bearer ", "");
-  if (!token) return res.status(401).json({ message: "No autorizado" });
+  // Un JWT de sesión administrativa nunca se acepta en la URL (logs/Referer/historial).
+  if (hasTokenInQuery(req)) {
+    return res.status(401).json({
+      error: "No autorizado: no se aceptan tokens en la URL; usa el encabezado Authorization: Bearer",
+      message: "No autorizado: no se aceptan tokens en la URL; usa el encabezado Authorization: Bearer",
+      code: "TOKEN_IN_QUERY_NOT_ALLOWED",
+    });
+  }
+
+  const token = bearerTokenFromHeader(req);
+  if (!token) {
+    return res.status(401).json({ error: "No autorizado", message: "No autorizado", code: "UNAUTHORIZED" });
+  }
 
   let payload: JwtPayload;
   try {
-    payload = jwt.verify(token, env.JWT_SECRET) as JwtPayload;
+    payload = jwt.verify(token, env.JWT_SECRET, { audience: "admin" }) as JwtPayload;
   } catch {
-    return res.status(401).json({ message: "Token inválido o expirado" });
+    return res.status(401).json({ error: "Token inválido o expirado", message: "Token inválido o expirado", code: "INVALID_TOKEN" });
   }
 
-  if (typeof payload.sub !== "string" || (payload.aud !== undefined && payload.aud !== "admin")) {
-    return res.status(401).json({ message: "Token inválido" });
+  if (typeof payload.sub !== "string" || payload.aud !== "admin") {
+    return res.status(401).json({ error: "Token inválido", message: "Token inválido", code: "INVALID_TOKEN" });
   }
 
   const user = await prisma.user.findUnique({
@@ -35,12 +66,12 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   });
 
   if (!user || !user.active) {
-    return res.status(401).json({ message: "Usuario no encontrado o inactivo" });
+    return res.status(401).json({ error: "Usuario no encontrado o inactivo", message: "Usuario no encontrado o inactivo", code: "USER_INACTIVE" });
   }
 
   const currentSessionVersion = typeof (user as { sessionVersion?: number }).sessionVersion === "number" ? (user as { sessionVersion: number }).sessionVersion : 0;
   if ((typeof payload.sv === "number" ? payload.sv : 0) !== currentSessionVersion) {
-    return res.status(401).json({ message: "Sesión administrativa invalidada; inicia sesión nuevamente" });
+    return res.status(401).json({ error: "Sesión administrativa invalidada; inicia sesión nuevamente", message: "Sesión administrativa invalidada; inicia sesión nuevamente", code: "SESSION_INVALIDATED" });
   }
 
   req.user = {

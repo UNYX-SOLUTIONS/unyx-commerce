@@ -38,6 +38,18 @@ export function detectContentType(buffer: Buffer | Uint8Array | undefined | null
   return "application/octet-stream";
 }
 
+export async function detectFileContentType(filePath: string, fallbackName = ""): Promise<string> {
+  const { open } = await import("node:fs/promises");
+  const handle = await open(filePath, "r");
+  try {
+    const header = Buffer.alloc(32);
+    const { bytesRead } = await handle.read(header, 0, header.length, 0);
+    return detectContentType(header.subarray(0, bytesRead), fallbackName);
+  } finally {
+    await handle.close();
+  }
+}
+
 export function extensionForContentType(contentType: string): string {
   const entry = Object.entries(MIME_BY_EXT).find(([, mime]) => mime === contentType);
   return entry?.[0] ?? "";

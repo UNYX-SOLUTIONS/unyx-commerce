@@ -259,13 +259,19 @@ export async function publicDownloadIcs(req: Request, res: Response) {
   const scope = await publicScope(getParam(req, "siteKey"));
   const customer = await optionalCustomer(req, scope);
   const token = typeof req.query.token === "string" ? req.query.token : undefined;
+  // El token de calendario es de alcance limitado (order/booking token opaco); nunca un JWT de sesión.
+  if (token && /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
+    throw new AppError(400, "JWT_IN_QUERY_NOT_ALLOWED", "No se aceptan JWT de sesión en la URL; usa Authorization: Bearer o un token específico de descarga");
+  }
   const { ics, fileName } = await publicService.downloadBookingIcs(scope, getParam(req, "bookingNumber"), {
     customer,
     orderToken: headerValue(req, "x-order-token") ?? token ?? null,
     bookingToken: headerValue(req, "x-booking-token") ?? token ?? null,
   });
   res.setHeader("Content-Type", "text/calendar; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+  res.setHeader("Content-Disposition", `attachment; filename="${fileName.replace(/["\r\n]/g, "")}"`);
   res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
   res.send(ics);
 }

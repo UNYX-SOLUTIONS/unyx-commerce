@@ -43,6 +43,11 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
     UNYX_STORAGE_RATE_LIMITED: "El proveedor limitó temporalmente las solicitudes; reintenta en unos segundos.",
     UNYX_STORAGE_UNAVAILABLE: "Proveedor de almacenamiento no disponible; reintenta o revisa la conexión.",
     UNYX_STORAGE_INTEGRITY_ERROR: "Error de integridad del archivo en el almacenamiento.",
+    TOKEN_IN_QUERY_NOT_ALLOWED: "No se aceptan tokens en la URL; vuelve a iniciar sesión para descargar.",
+    SESSION_INVALIDATED: "La sesión fue invalidada; inicia sesión nuevamente.",
+    ASSET_NOT_FOUND: "El archivo solicitado no existe o no pertenece a este sitio.",
+    ASSET_CORRUPTED: "El archivo no supera la verificación de integridad.",
+    FILE_NOT_FOUND: "El archivo no se encuentra en el almacenamiento.",
   };
   if (!data?.error && !data?.message && data?.code && knownMessages[data.code]) return knownMessages[data.code]!;
   return message;

@@ -125,3 +125,9 @@ Por sitio, desde **Configuración → Almacenamiento** (solo superadmin): provee
 - **Errores:** 401/403 → `UNYX_STORAGE_AUTH_ERROR`/`UNYX_STORAGE_FORBIDDEN` con HTTP/código/motivo saneado (sin API Key ni URLs); 404 en DELETE es idempotente; 429 → `UNYX_STORAGE_RATE_LIMITED`; 5xx/timeout/conexión → `UNYX_STORAGE_UNAVAILABLE`. Los mensajes remotos se sanean (`[redacted]`, `[url-redacted]`).
 - **Eliminación y reconciliación:** Commerce registra `StorageDeletionJob` antes de eliminar; si Storage rechaza (p. ej. falta scope `files:delete`), la referencia local se conserva y el job queda `FAILED` reintentable; si el objeto remoto se eliminó y falla la limpieza local, queda `REMOTE_DELETED`. La reconciliación es dry-run por defecto y no elimina huérfanos automáticamente. El contrato no expone listado remoto completo: no se enumeran objetos remotos sin `StorageObject` local (dependencia futura de Storage).
 - **Checksum privado:** `GET` privado mantiene verificación de `original_sha256`/checksum local y falla con `UNYX_STORAGE_INTEGRITY_ERROR`/`ASSET_CORRUPTED` si no coincide.
+
+## Actualización Fase 9B.4 — streaming privado y logs
+
+- `UnyxStorageProvider.getStream` descarga representación `original` privada mediante la API Key del sitio, con timeout largo de stream (mínimo 30 min) y `Readable.fromWeb`; errores 401/403/404/429/5xx se mapean y sanean sin exponer API Key ni URLs firmadas. La verificación SHA-256 se realiza en streaming en Commerce antes de entregar el archivo.
+- `inspectRemote`/`get`/`delete` mantienen su comportamiento; no se modificó UNYX Storage ni el bucket R2.
+- Logs backend redactan tokens/credenciales y Nginx `unyx_safe` evita registrar Authorization/Referer/query sensible; las URLs de descarga admin no llevan JWT.

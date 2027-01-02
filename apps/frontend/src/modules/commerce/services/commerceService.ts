@@ -1,5 +1,6 @@
 import { api } from "@/config/api";
 import { uploadFileWithProgress, type UploadRequestContext } from "@/utils/upload";
+import { downloadAuthenticatedFile, type DownloadedFile, type DownloadProgressUpdate } from "@/utils/download";
 export interface CmsScope { tenantId: string; siteId: string }
 const params = (s: CmsScope) => ({ siteId: s.siteId, tenantId: s.tenantId });
 
@@ -114,4 +115,19 @@ export async function uploadDigitalAsset(
 export async function deleteDigitalAsset(scope: CmsScope, productId: string, assetId: string) {
   const { data } = await api.delete<{ id: string; deletionJobId?: string }>(`/v1/admin/commerce/products/${productId}/assets/${assetId}`, { params: params(scope) });
   return data;
+}
+export async function downloadDigitalAssetAdmin(
+  scope: CmsScope,
+  productId: string,
+  assetId: string,
+  options: { fallbackFileName: string; expectedSizeBytes?: number; signal?: AbortSignal; onProgress?: (update: DownloadProgressUpdate) => void }
+): Promise<DownloadedFile> {
+  return downloadAuthenticatedFile({
+    url: `/v1/admin/commerce/products/${productId}/assets/${assetId}/download`,
+    params: params(scope),
+    fallbackFileName: options.fallbackFileName,
+    expectedSizeBytes: options.expectedSizeBytes,
+    signal: options.signal,
+    onProgress: options.onProgress,
+  });
 }

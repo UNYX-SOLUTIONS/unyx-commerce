@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { type Request, type Response } from "express";
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../middleware/errorHandler.js";
@@ -8,7 +10,8 @@ import { resolveSiteScope } from "../cms/scope.js";
 import { getActor, getParam } from "../cms/cms.utils.js";
 import * as service from "./commerce.service.js";
 import { categoryInputSchema, digitalPolicySchema, productInputSchema, productQuerySchema } from "./commerce.schemas.js";
-import { detectContentType } from "../../storage/contentType.js";
+import { detectFileContentType } from "../../storage/contentType.js";
+import { contentDispositionAttachment } from "../../utils/contentDisposition.js";
 import { getEffectiveUploadLimits } from "../../storage/storage.service.js";
 
 function parsePolicyField(value: unknown): number | null | undefined {
@@ -124,15 +127,28 @@ export async function uploadDigitalAsset(req: Request, res: Response) {
   }
 }
 export async function downloadDigitalAsset(req: Request, res: Response) {
-  const { asset, buffer } = await service.readDigitalAsset(await adminScope(req), getParam(req, "id"), getParam(req, "assetId"));
-  const contentType = detectContentType(buffer, asset.originalName);
-  res.setHeader("Content-Disposition", `attachment; filename="${asset.originalName.replace(/["\r\n]/g, "")}"`);
-  res.setHeader("Content-Type", contentType);
-  res.setHeader("Content-Length", String(buffer.length));
-  res.setHeader("Cache-Control", "private, no-store");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Download-Kind", "admin");
-  res.send(buffer);
+  const scope = await adminScope(req);
+  const prepared = await service.prepareDigitalAssetAdminDownload(scope, getParam(req, "id"), getParam(req, "assetId"));
+  try {
+    const contentType = await detectFileContentType(prepared.filePath, prepared.asset.originalName);
+    res.setHeader("Content-Disposition", contentDispositionAttachment(prepared.asset.originalName));
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Length", String(prepared.sizeBytes));
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Download-Kind", "admin");
+    const stream = createReadStream(prepared.filePath);
+    try {
+      await pipeline(stream, res);
+    } catch (streamError) {
+      if (!res.headersSent) throw streamError;
+      res.destroy(streamError instanceof Error ? streamError : undefined);
+    }
+  } finally {
+    await prepared.cleanup();
+  }
 }
 export async function deleteDigitalAsset(req: Request, res: Response) {
   res.json(await service.deleteDigitalAsset(await adminScope(req), getParam(req, "id"), getParam(req, "assetId"), getActor(req).id));

@@ -11,7 +11,9 @@ Workspace.
 
 ## Documentación
 
-- [Documento maestro funcional v0.20](docs/UNYX_Commerce_Documento_Maestro_v0.20.md)
+- [Documento maestro funcional v0.21](docs/UNYX_Commerce_Documento_Maestro_v0.21.md)
+- [Fase 9B.4: seguridad y descarga de archivos digitales](docs/FASE9B_4_SEGURIDAD_DESCARGAS_DIGITALES.md)
+- [Validación Fase 9B.4](docs/VALIDACION_FASE9B_4.md)
 - [Fase 9B.3: consistencia de imagen y migraciones en el despliegue](docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md)
 - [Validación Fase 9B.3](docs/VALIDACION_FASE9B_3.md)
 - [Fase 9B.2: estabilización funcional, integración Storage y UX](docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md)
@@ -140,7 +142,7 @@ git pull
 bash deploy.sh
 ```
 
-`deploy.sh` es el punto único de entrada para actualizar UNYX Commerce: valida, respalda y verifica, preserva imágenes y Compose anteriores, construye secuencialmente, aplica solo migraciones Prisma pendientes, actualiza backend/worker/frontend y verifica 4 contenedores healthy, healthchecks internos y HTTPS. Usa `.env.staging` por defecto (`--env`/`--env-file` para otro entorno), no ejecuta `git pull`, seed ni bootstrap, y para producción exige `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`. Comandos auxiliares: `bash deploy.sh --check`, `bash deploy.sh --status`, `bash deploy.sh --help`. Detalle en [Fase 9B.1](docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md), [Fase 9B.2](docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md) y [Fase 9B.3](docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md). La Fase 9B.2 aplica automáticamente la migración de límites/eliminación segura y las variables nuevas tienen defaults compatibles (`MEDIA_MAX_UPLOAD_MB=15`, `DIGITAL_MAX_UPLOAD_MB=100`, `VITE_UPLOAD_TIMEOUT_MS=900000`). La Fase 9B.3 garantiza que `migrate.sh` use siempre la imagen backend recién construida (tag explícito no sobrescribible por `.env`), valida por nombre/checksum las migraciones de repositorio, imagen y `_prisma_migrations`, y hace que `deploy.sh` no trate como no-op un commit con migraciones pendientes; `--check`/`--status` informan el estado `CONSISTENT / PENDING_MIGRATIONS / IMAGE_MISMATCH / MIGRATION_FAILED / SCHEMA_INCONSISTENT / UNVERIFIED`.
+`deploy.sh` es el punto único de entrada para actualizar UNYX Commerce: valida, respalda y verifica, preserva imágenes y Compose anteriores, construye secuencialmente, aplica solo migraciones Prisma pendientes, actualiza backend/worker/frontend y verifica 4 contenedores healthy, healthchecks internos y HTTPS. Usa `.env.staging` por defecto (`--env`/`--env-file` para otro entorno), no ejecuta `git pull`, seed ni bootstrap, y para producción exige `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`. Comandos auxiliares: `bash deploy.sh --check`, `bash deploy.sh --status`, `bash deploy.sh --help`. Detalle en [Fase 9B.1](docs/FASE9B_1_AUTOMATIZACION_DESPLIEGUE.md), [Fase 9B.2](docs/FASE9B_2_ESTABILIZACION_FUNCIONAL_UX.md) y [Fase 9B.3](docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md). La Fase 9B.2 aplica automáticamente la migración de límites/eliminación segura y las variables nuevas tienen defaults compatibles (`MEDIA_MAX_UPLOAD_MB=15`, `DIGITAL_MAX_UPLOAD_MB=100`, `VITE_UPLOAD_TIMEOUT_MS=900000`). La Fase 9B.3 garantiza que `migrate.sh` use siempre la imagen backend recién construida (tag explícito no sobrescribible por `.env`), valida por nombre/checksum las migraciones de repositorio, imagen y `_prisma_migrations`, y hace que `deploy.sh` no trate como no-op un commit con migraciones pendientes; `--check`/`--status` informan el estado `CONSISTENT / PENDING_MIGRATIONS / IMAGE_MISMATCH / MIGRATION_FAILED / SCHEMA_INCONSISTENT / UNVERIFIED`. La Fase 9B.4 corrige la descarga administrativa autenticada de archivos digitales privados (cliente HTTP con `Authorization: Bearer`, streaming con integrity check y headers privados), elimina JWT de sesión de las URLs y añade redacción de credenciales en logs del backend y Nginx; no requiere migraciones Prisma.
 
 ## Scripts
 

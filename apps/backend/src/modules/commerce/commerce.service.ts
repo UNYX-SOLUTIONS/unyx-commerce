@@ -7,7 +7,7 @@ import { AppError } from "../../middleware/errorHandler.js";
 import { env } from "../../config/env.js";
 import { isDevTestBlocked } from "../../config/environment.js";
 import { deleteStoredResource } from "../../storage/storage.deletion.js";
-import { getEffectiveUploadLimits, getObject, putObject } from "../../storage/storage.service.js";
+import { getEffectiveUploadLimits, getObject, putObject, streamObjectToTempFile } from "../../storage/storage.service.js";
 import { digitalPolicySchema } from "./commerce.schemas.js";
 import { assertSiteModuleEnabled, getSiteModules } from "../provisioning/siteModules.js";
 import type { SiteScope } from "../cms/scope.js";
@@ -373,6 +373,15 @@ export async function readDigitalAsset(scope: SiteScope, productId: string, asse
   if (checksum !== asset.checksum) throw new AppError(409, "ASSET_CORRUPTED", "La integridad del archivo no coincide con su checksum");
   return { asset, buffer };
 }
+export async function prepareDigitalAssetAdminDownload(scope: SiteScope, productId: string, assetId: string) {
+  await assertSiteModuleEnabled(scope, "DIGITAL_PRODUCTS");
+  const asset = await prisma.digitalAsset.findFirst({ where: { id: assetId, productId, tenantId: scope.tenantId, siteId: scope.siteId } });
+  if (!asset) throw new AppError(404, "ASSET_NOT_FOUND", "Archivo digital no encontrado");
+  const key = `${scope.tenantId}/${scope.siteId}/${productId}/${asset.fileName}`;
+  const streamed = await streamObjectToTempFile(scope, "private", key, asset.checksum);
+  return { asset, ...streamed };
+}
+
 export async function deleteDigitalAsset(scope: SiteScope, productId: string, assetId: string, actorId?: string | null) {
   const asset = await prisma.digitalAsset.findFirst({ where: { id: assetId, productId, tenantId: scope.tenantId, siteId: scope.siteId } });
   if (!asset) throw new AppError(404, "ASSET_NOT_FOUND", "Archivo digital no encontrado");

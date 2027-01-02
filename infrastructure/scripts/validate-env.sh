@@ -40,7 +40,7 @@ for limit_var in MAX_UPLOAD_MB MEDIA_MAX_UPLOAD_MB DIGITAL_MAX_UPLOAD_MB; do
     fi
   fi
 done
-for timeout_var in UNYX_STORAGE_TIMEOUT_MS VITE_UPLOAD_TIMEOUT_MS; do
+for timeout_var in UNYX_STORAGE_TIMEOUT_MS VITE_UPLOAD_TIMEOUT_MS VITE_DOWNLOAD_TIMEOUT_MS; do
   timeout_value="$(printenv "$timeout_var" 2>/dev/null || true)"
   if [ -n "$timeout_value" ]; then
     if ! [[ "$timeout_value" =~ ^[0-9]+$ ]] || [ "$timeout_value" -lt 1000 ]; then

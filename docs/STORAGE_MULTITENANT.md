@@ -103,3 +103,9 @@ Nuevo modelo `StorageDeletionJob` (`PENDING → REMOTE_DELETED → COMPLETED`, `
 - `POST /api/v1/admin/storage/reconciliation/actions` (solo `SUPER_ADMIN`): `{ action: "retry_deletion", jobId }` explícito, con confirmación en UI y auditoría `STORAGE_RECONCILIATION_RETRY_DELETION`. Idempotente: `COMPLETED` no llama a Storage; `REMOTE_DELETED` no repite DELETE remoto.
 - UI en Almacenamiento (superadmin): filtros, diagnóstico, resumen, hallazgos/recomendaciones, reintento confirmado, historial de jobs y auditoría reciente. Todo acotado a `tenantId + siteId`; no interviene otros clientes/sitios.
 - Limitaciones explícitas en el reporte: no hay listado remoto total en el contrato actual; verificación remota limitada a 250 objetos por ejecución; no elimina huérfanos automáticamente.
+
+## 8. Fase 9B.4 — descarga privada en streaming y seguridad
+
+- `StorageProvider.getStream` implementado en local, S3 y UNYX Storage; `storage.service.openObjectStream` resuelve el `StorageObject` privado del tenant/site y su proveedor/configuración cifrada, con fallback local legacy; `streamObjectToTempFile` escribe en temporal `0700/0600` y calcula SHA-256 en streaming O(1) de memoria, verificando integridad antes de entregar y limpiando siempre.
+- El controlador administrativo entrega por streaming desde el temporal con `Content-Disposition` RFC 5987, `Content-Type` por firma binaria, `Cache-Control: private, no-store` y `Referrer-Policy: no-referrer`; errores de Storage (401/403/404/429/5xx/timeout) se propagan saneados antes de fijar headers. No se exponen API Keys, rutas locales ni URLs firmadas.
+- La API Key/credenciales utilizadas son siempre las del sitio propietario del asset (`getStorageConfiguration(scope)`/`StorageObject` del tenant/site); no se amplían permisos. La descarga admin no modifica `DownloadGrant`/`DownloadLog`.

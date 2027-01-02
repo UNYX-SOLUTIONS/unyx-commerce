@@ -25,6 +25,7 @@ import { storageAdminRouter } from "./modules/storage/storage.routes.js";
 import { storefrontRouter } from "./modules/storefront/storefront.routes.js";
 import { publicUploadsRouter } from "./storage/storage.routes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
+import { sanitizeRequestUrl } from "./utils/redact.js";
 import { randomUUID } from "node:crypto";
 
 export const app = express();
@@ -60,7 +61,7 @@ app.use(
     },
     autoLogging: { ignore: (req) => req.url === "/api/health" },
     serializers: {
-      req: (req) => ({ id: req.id, method: req.method, url: req.url, remoteAddress: req.remoteAddress }),
+      req: (req) => ({ id: req.id, method: req.method, url: sanitizeRequestUrl(req.url ?? ""), remoteAddress: req.remoteAddress }),
       res: (res) => ({ statusCode: res.statusCode }),
     },
   })

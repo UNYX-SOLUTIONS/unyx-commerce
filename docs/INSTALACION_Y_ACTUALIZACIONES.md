@@ -124,6 +124,11 @@ Compatibilidad de migraciones: Prisma no genera migraciones `down` automáticas.
 - El no-op de `deploy.sh` exige esquema consistente: si el commit figura desplegado pero hay migraciones pendientes, ejecuta respaldo verificado y reconciliación segura. `bash deploy.sh --check` y `--status` muestran el estado `CONSISTENT/PENDING_MIGRATIONS/IMAGE_MISMATCH/MIGRATION_FAILED/SCHEMA_INCONSISTENT/UNVERIFIED` sin modificar servicios ni compilar imágenes.
 - No se requieren migraciones ni variables nuevas para esta fase; el procedimiento sigue siendo `git pull && bash deploy.sh`. Ver `docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md` y `docs/VALIDACION_FASE9B_3.md`.
 
+### Fase 9B.4 — seguridad de descargas digitales
+
+- Sin migraciones Prisma nuevas. Variable opcional `VITE_DOWNLOAD_TIMEOUT_MS=900000` (default dinámico 120 s–30 min) para descargas privadas autenticadas; `.env` existente sigue funcionando.
+- El despliegue reconstruye el frontend (nuevo `download.ts`/`ProductEditorPage` y `nginx-logging.conf` con formato seguro `unyx_safe`) y el backend (streaming privado local/S3/UNYX, rechazo de JWT en query `401 TOKEN_IN_QUERY_NOT_ALLOWED`, redacción de credenciales en logs). Ver validación posterior y procedimiento de exposición de tokens en `docs/FASE9B_4_SEGURIDAD_DESCARGAS_DIGITALES.md` y `docs/VALIDACION_FASE9B_4.md`.
+
 ## 6. Rollback
 
 ### Rollback de aplicación (no revierte migraciones)

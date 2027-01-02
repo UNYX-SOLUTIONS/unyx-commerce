@@ -1,7 +1,18 @@
 ﻿# Backlog de UNYX Commerce
 
-Actualizado: 2027-01-01 (Fase 9B.3 — consistencia de imagen y migraciones en el despliegue).
-Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.20.md`.
+Actualizado: 2026-01-02 (Fase 9B.4 — seguridad y descarga de archivos digitales).
+Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.21.md`.
+
+## Fase 9B.4 — implementado en repositorio/local (2026-01-02)
+
+- [x] Causa raíz confirmada: botón «Descargar (admin)» era un `<a href=...&token=<JWT>>` que navegaba sin `Authorization`; `requireAuth` solo acepta Bearer y respondía 401, además de exponer JWT en URL/logs/Referer.
+- [x] Descarga administrativa segura: cliente axios autenticado con `Authorization: Bearer`, `responseType: blob`, `AbortSignal`, progreso real y timeout separado (`VITE_DOWNLOAD_TIMEOUT_MS`); backend valida auth/audiencia/sessionVersion/rol/módulo/tenant/site/producto/asset; streaming local/UNYX/S3 a temporal `0700/0600` con SHA-256 verificado y cleanup; `Content-Type` real por bytes; `Content-Disposition` RFC 5987; `Content-Length`; `Cache-Control: private, no-store`; `Pragma: no-cache`; `nosniff`; `Referrer-Policy: no-referrer`; `X-Download-Kind: admin`; errores antes de headers (nunca JSON/HTML como PDF); botón frontend con progreso, cancelación, sin clics duplicados y descarga vía Blob/Object URL liberada.
+- [x] Tokens y logs: `requireAuth` rechaza JWT en query (`401 TOKEN_IN_QUERY_NOT_ALLOWED`), Bearer estricto, `aud=admin` obligatoria; `publicDownloadIcs` rechaza JWT en `query.token` (mantiene tokens opacos/headers); `AdminAccessAcceptPage` retira token de URL con `history.replaceState`; `redactSensitiveText`/`sanitizeRequestUrl` en logger Pino, errorHandler, 404 y mensajes; Pino redacta headers de tokens/API keys; Nginx `unyx_safe` (`apps/frontend/nginx-logging.conf` + Dockerfile) oculta query sensible y omite Referer/Authorization; `Referrer-Policy: no-referrer`; `infrastructure/nginx` actualizado como referencia.
+- [x] Aislamiento multitenant: asset consultado por `id+productId+tenantId+siteId`, scope vía `resolveSiteScope`, Storage del sitio propietario, pruebas de tenant/sitio/producto ajenos y admin sin permiso (403/404); privados sin ruta pública/Storefront.
+- [x] Comprador: motor existente revisado sin duplicar (grant tras pago confirmado, token opaco hasheado/expirable/revocable, límites null/0/N, días null/0/N, versión adquirida, checksum, transacción Serializable con reintento P2034, log); descarga admin no consume límites; headers privados mejorados y MIME real.
+- [x] Pruebas: backend typecheck/lint/build OK; no-DB **160/164** (4 fallas por PostgreSQL local ausente); nuevas 9B.4 **37/37**; frontend **36/36** + typecheck/lint/build OK; streaming sintético 19 KB/7.5 MB/25 MB/100 MB verificado SHA-256; `bash -n` y `validate-env.sh` con `VITE_DOWNLOAD_TIMEOUT_MS` OK. Sin migraciones Prisma nuevas.
+- [ ] Pendiente real/bloqueado: descargas HTTP E2E a través de Nginx/Traefik, UNYX Storage/R2 real (19 KB/7.5 MB/25 MB/100 MB), API Key sin permiso real, PostgreSQL/E2E compra sandbox y concurrencia real, validación visual en navegador y staging/VPS. No se conectó al VPS ni se tocó UNYX Storage/DNS/Traefik/credenciales/datos reales.
+- [x] Documentación: `FASE9B_4_SEGURIDAD_DESCARGAS_DIGITALES.md`, `VALIDACION_FASE9B_4.md`, `UNYX_Commerce_Documento_Maestro_v0.21.md`, README, BACKLOG, `COMMERCE_ENTREGA_DIGITAL.md`, `PROTECCION_ARCHIVOS_DIGITALES.md`, `STORAGE_MULTITENANT.md`, `INTEGRACION_UNYX_STORAGE.md` y guías de despliegue.
 
 ## Fase 9B.3 — implementado en repositorio/local (2027-01-01)
 

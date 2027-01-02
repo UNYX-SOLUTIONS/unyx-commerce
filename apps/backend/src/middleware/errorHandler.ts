@@ -2,6 +2,7 @@ import { type NextFunction, type Request, type Response } from "express";
 import { ZodError } from "zod";
 import { env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
+import { redactSensitiveText, sanitizeRequestUrl } from "../utils/redact.js";
 
 export class AppError extends Error {
   readonly status: number;
@@ -34,9 +35,23 @@ function getErrorStatus(error: unknown): number {
 
 export function notFound(req: Request, res: Response) {
   res.status(404).json({
-    error: `Ruta no encontrada: ${req.method} ${req.originalUrl}`,
+    error: `Ruta no encontrada: ${req.method} ${sanitizeRequestUrl(req.originalUrl ?? req.url ?? "")}`,
     code: "NOT_FOUND",
   });
+}
+
+function safeErrorForLog(error: unknown): unknown {
+  if (error instanceof AppError) {
+    return { name: error.name, code: error.code, status: error.status, message: redactSensitiveText(error.message) };
+  }
+  if (error instanceof Error) {
+    return {
+      name: error.name,
+      message: redactSensitiveText(error.message),
+      stack: error.stack ? redactSensitiveText(error.stack) : undefined,
+    };
+  }
+  return redactSensitiveText(String(error));
 }
 
 function requestIdOf(req: Request): string | undefined {
@@ -53,7 +68,7 @@ export function errorHandler(
   _next: NextFunction
 ) {
   const requestId = requestIdOf(req);
-  const meta = { err: error, requestId };
+  const meta = { err: safeErrorForLog(error), requestId, url: sanitizeRequestUrl(req.originalUrl ?? req.url ?? "") };
   if (error instanceof AppError && error.status < 500) logger.warn(meta, "solicitud rechazada");
   else logger.error(meta, "error no controlado");
   if (requestId) {
@@ -95,7 +110,7 @@ export function errorHandler(
   }
 
   if (error instanceof AppError) {
-    return res.status(error.status).json(withRequestId({ error: error.message, code: error.code }));
+    return res.status(error.status).json(withRequestId({ error: redactSensitiveText(error.message), code: error.code }));
   }
 
   const status = getErrorStatus(error);
@@ -106,8 +121,8 @@ export function errorHandler(
     }));
   }
 
-  const message = error instanceof Error ? error.message : "Error interno del servidor";
-  const stack = error instanceof Error ? error.stack : undefined;
+  const message = error instanceof Error ? redactSensitiveText(error.message) : "Error interno del servidor";
+  const stack = error instanceof Error && error.stack ? redactSensitiveText(error.stack) : undefined;
 
   res.status(status).json(withRequestId({ error: message, code: "INTERNAL_ERROR", stack }));
 }

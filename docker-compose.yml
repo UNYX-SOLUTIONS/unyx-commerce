@@ -55,6 +55,7 @@ services:
         VITE_APP_NAME: ${VITE_APP_NAME:-UNYX Commerce}
         VITE_PAO_PREVIEW_URL: ${VITE_PAO_PREVIEW_URL:-}
         VITE_UPLOAD_TIMEOUT_MS: ${VITE_UPLOAD_TIMEOUT_MS:-900000}
+        VITE_DOWNLOAD_TIMEOUT_MS: ${VITE_DOWNLOAD_TIMEOUT_MS:-900000}
     image: ${INSTANCE_NAME:-unyx-commerce}-frontend:${UNYX_COMMERCE_IMAGE_TAG:-latest}
     container_name: ${INSTANCE_NAME:-unyx-commerce}-frontend
     restart: unless-stopped

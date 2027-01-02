@@ -1,5 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { chmod, mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { Prisma, type StorageConfiguration } from "@prisma/client";
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
@@ -206,6 +211,106 @@ export async function fetchObjectWithRecord(scope: StorageScopeIds, visibility: 
 export async function getObject(scope: StorageScopeIds, visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<Buffer> {
   const fetched = await fetchObjectWithRecord(scope, visibility, key, options);
   return fetched.buffer;
+}
+
+export interface StoredObjectStream {
+  stream: Readable;
+  providerName: StorageProviderName | "local";
+  representation: string;
+  expectedSha256: string | null;
+}
+
+async function streamFromProvider(provider: StorageProvider, visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<Readable> {
+  if (provider.getStream) return provider.getStream(visibility, key, options);
+  const buffer = await provider.get(visibility, key, options);
+  return Readable.from(buffer);
+}
+
+export async function openObjectStream(scope: StorageScopeIds, visibility: StorageVisibility, key: string, options?: StorageGetOptions): Promise<StoredObjectStream> {
+  const normalizedKey = normalizeStorageKey(key);
+  const object = await prisma.storageObject.findUnique({ where: { tenantId_siteId_visibility_key: { tenantId: scope.tenantId, siteId: scope.siteId, visibility, key: normalizedKey } } });
+  const requestedRepresentation = options?.representation ?? (visibility === "private" ? "original" : "primary");
+  if (object && object.status === "ACTIVE") {
+    const config = await getStorageConfiguration(scope);
+    const providerName = assertProviderName(object.provider);
+    const provider = createProvider(providerName, config);
+    if (providerName === "unyx" && !object.remoteId) throw new AppError(409, "UNYX_STORAGE_REMOTE_ID_REQUIRED", "El objeto no tiene identificador remoto de UNYX Storage");
+    const stream = await streamFromProvider(provider, visibility, normalizedKey, {
+      remoteId: object.remoteId,
+      representation: requestedRepresentation,
+    });
+    return { stream, providerName, representation: requestedRepresentation, expectedSha256: visibility === "private" ? object.checksum : null };
+  }
+  try {
+    const stream = await streamFromProvider(localProvider(), visibility, normalizedKey);
+    return { stream, providerName: "local", representation: "original", expectedSha256: null };
+  } catch (error) {
+    if (!(error instanceof AppError) || error.status !== 404) throw error;
+  }
+  const { provider, providerName } = await resolveProviderFor(scope, visibility);
+  try {
+    const stream = await streamFromProvider(provider, visibility, normalizedKey, options);
+    return { stream, providerName, representation: requestedRepresentation, expectedSha256: null };
+  } catch (error) {
+    if (providerName === "unyx" && error instanceof AppError && error.code === "UNYX_STORAGE_REMOTE_ID_REQUIRED") {
+      throw new AppError(409, "STORAGE_OBJECT_NOT_MIGRATED", "El archivo existe localmente pero aún no ha sido migrado a UNYX Storage");
+    }
+    throw error;
+  }
+}
+
+export interface StreamedTempFile {
+  filePath: string;
+  sizeBytes: number;
+  checksum: string;
+  cleanup: () => Promise<void>;
+}
+
+/**
+ * Descarga un objeto de almacenamiento a un archivo temporal privado calculando SHA-256
+ * en streaming (memoria O(1)). Verifica la integridad antes de entregar el archivo.
+ */
+export async function streamObjectToTempFile(
+  scope: StorageScopeIds,
+  visibility: StorageVisibility,
+  key: string,
+  expectedSha256?: string | null
+): Promise<StreamedTempFile> {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), "unyx-commerce-download-"));
+  const filePath = path.join(tempDir, `${randomUUID()}.bin`);
+  const cleanup = async () => {
+    await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+  };
+  try {
+    await chmod(tempDir, 0o700).catch(() => undefined);
+    const opened = await openObjectStream(scope, visibility, key);
+    const hash = createHash("sha256");
+    let sizeBytes = 0;
+    const meter = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        hash.update(chunk);
+        sizeBytes += chunk.length;
+        callback(null, chunk);
+      },
+    });
+    const output = createWriteStream(filePath, { mode: 0o600 });
+    try {
+      await pipeline(opened.stream, meter, output);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") throw new AppError(404, "FILE_NOT_FOUND", "Archivo no encontrado");
+      throw new AppError(502, "STORAGE_READ_FAILED", "No fue posible recuperar el archivo desde el almacenamiento");
+    }
+    const checksum = hash.digest("hex");
+    const expected = expectedSha256 ?? opened.expectedSha256;
+    if (expected && checksum !== expected) {
+      throw new AppError(409, "ASSET_CORRUPTED", "La integridad del archivo no coincide con su checksum");
+    }
+    return { filePath, sizeBytes, checksum, cleanup };
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
 }
 
 export interface SiteUploadLimits {

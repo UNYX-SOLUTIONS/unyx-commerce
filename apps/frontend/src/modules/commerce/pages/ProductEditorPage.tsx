@@ -19,7 +19,8 @@ import { describeUploadError, isUploadCancelledError } from "@/utils/upload";
 import type { MediaAssetDto } from "@unyx-commerce/shared-types";
 import ProductSelector from "../components/ProductSelector";
 import CategoryMultiSelect from "../components/CategoryMultiSelect";
-import { createProduct, deleteDigitalAsset, getProduct, listCategories, listDigitalAssets, listProducts, publishProduct, updateProduct, uploadDigitalAsset, type CategoryDto, type ProductDto, type ProductInput } from "../services/commerceService";
+import { createProduct, deleteDigitalAsset, downloadDigitalAssetAdmin, getProduct, listCategories, listDigitalAssets, listProducts, publishProduct, updateProduct, uploadDigitalAsset, type CategoryDto, type ProductDto, type ProductInput } from "../services/commerceService";
+import { saveBlobAsFile } from "@/utils/download";
 import { formatMoney } from "../utils/format";
 import { formatBytes } from "@/modules/comun/utils/labels";
 
@@ -74,6 +75,8 @@ export default function ProductEditorPage() {
   const [assets, setAssets] = useState<NonNullable<ProductDto["digitalAssets"]>>([]);
   const [assetTask, setAssetTask] = useState<UploadTaskView | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
+  const [downloadingAsset, setDownloadingAsset] = useState<{ id: string; name: string; loaded: number; total: number; percent: number } | null>(null);
+  const downloadControllerRef = useRef<AbortController | null>(null);
   const [uploadLimits, setUploadLimits] = useState<UploadLimitsDto | null>(null);
   const uploadControllerRef = useRef<AbortController | null>(null);
   const uploadFileRef = useRef<File | null>(null);
@@ -197,6 +200,34 @@ export default function ProductEditorPage() {
     }
     await startAssetUpload(file);
   };
+  useEffect(() => () => {
+    downloadControllerRef.current?.abort();
+  }, []);
+
+  const handleDownloadAsset = async (asset: NonNullable<ProductDto["digitalAssets"]>[number]) => {
+    if (!id || downloadingAsset) return;
+    const controller = new AbortController();
+    downloadControllerRef.current = controller;
+    setDownloadingAsset({ id: asset.id, name: asset.originalName, loaded: 0, total: asset.sizeBytes, percent: 0 });
+    try {
+      const result = await downloadDigitalAssetAdmin(scope, id, asset.id, {
+        fallbackFileName: asset.originalName,
+        expectedSizeBytes: asset.sizeBytes,
+        signal: controller.signal,
+        onProgress: (update) => setDownloadingAsset((prev) => prev ? { ...prev, loaded: update.loaded, total: update.total || asset.sizeBytes, percent: update.percent } : prev),
+      });
+      saveBlobAsFile(result.blob, result.filename);
+      showSuccess(`Descarga preparada: ${result.filename}`);
+    } catch (error) {
+      if (isUploadCancelledError(error)) showError("Descarga cancelada.");
+      else showError(getApiErrorMessage(error, "No fue posible descargar el archivo digital."));
+    } finally {
+      downloadControllerRef.current = null;
+      setDownloadingAsset(null);
+    }
+  };
+  const cancelAssetDownload = () => downloadControllerRef.current?.abort();
+
   const handleDeleteAsset = async (assetId: string) => {
     if (!id) return;
     try {
@@ -330,7 +361,16 @@ export default function ProductEditorPage() {
                 onRetry={() => void retryAssetUpload()}
               />
             )}
-            {assets.length === 0 ? <InfoBadge variant="warning">Archivo digital pendiente de carga. No se ha generado ningún PDF comercial automáticamente.</InfoBadge> : <div className="space-y-2">{assets.map((a) => <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-xs dark:border-slate-800"><span><strong>{a.originalName}</strong> · {a.mimeType} · {formatBytes(a.sizeBytes)} · v{a.version} {a.active ? "(activo)" : "(histórico)"}{a.active ? " · usa la política configurada arriba" : ""}</span><div className="flex gap-2"><a className="text-blue-600 underline" href={`/api/v1/admin/commerce/products/${id}/assets/${a.id}/download?siteId=${siteId}&tenantId=${tenantId}&token=${localStorage.getItem("unyx_commerce_token") ?? ""}`} target="_blank" rel="noreferrer" title="Descarga administrativa: no consume límite del comprador">Descargar (admin)</a>{!a.active && <button type="button" className="text-rose-600 disabled:opacity-40" disabled={deletingAssetId === a.id || product?.status === "PUBLISHED"} title={product?.status === "PUBLISHED" ? "No se pueden eliminar versiones históricas de un producto publicado" : "Eliminar versión histórica"} onClick={() => void handleDeleteAsset(a.id)}>{deletingAssetId === a.id ? "Eliminando..." : "Eliminar"}</button>}</div></div>)}</div>}
+            {downloadingAsset && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-100" role="status" aria-live="polite">
+                <span>
+                  Descargando <strong>{downloadingAsset.name}</strong> · {downloadingAsset.percent}%{" "}
+                  ({formatBytes(downloadingAsset.loaded)} de {formatBytes(downloadingAsset.total || downloadingAsset.loaded)}) — {downloadingAsset.percent === 100 ? "preparando archivo..." : "recibiendo..."}
+                </span>
+                <button type="button" onClick={cancelAssetDownload} className="rounded border border-current/30 px-2 py-1 text-[11px] font-semibold hover:bg-white/40">Cancelar descarga</button>
+              </div>
+            )}
+            {assets.length === 0 ? <InfoBadge variant="warning">Archivo digital pendiente de carga. No se ha generado ningún PDF comercial automáticamente.</InfoBadge> : <div className="space-y-2">{assets.map((a) => <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-xs dark:border-slate-800"><span><strong>{a.originalName}</strong> · {a.mimeType} · {formatBytes(a.sizeBytes)} · v{a.version} {a.active ? "(activo)" : "(histórico)"}{a.active ? " · usa la política configurada arriba" : ""}</span><div className="flex gap-2"><button type="button" className="font-semibold text-blue-600 underline disabled:cursor-wait disabled:opacity-50" disabled={Boolean(downloadingAsset)} title="Descarga administrativa autenticada: no consume límite del comprador" onClick={() => void handleDownloadAsset(a)}>{downloadingAsset?.id === a.id ? `Descargando... ${downloadingAsset.percent}%` : "Descargar (admin)"}</button>{!a.active && <button type="button" className="text-rose-600 disabled:opacity-40" disabled={deletingAssetId === a.id || product?.status === "PUBLISHED" || Boolean(downloadingAsset)} title={product?.status === "PUBLISHED" ? "No se pueden eliminar versiones históricas de un producto publicado" : "Eliminar versión histórica"} onClick={() => void handleDeleteAsset(a.id)}>{deletingAssetId === a.id ? "Eliminando..." : "Eliminar"}</button>}</div></div>)}</div>}
           </div>}
         </>}
 
