@@ -5,6 +5,7 @@ import { resolveSiteScope } from "../cms/scope.js";
 import { getActor, getParam } from "../cms/cms.utils.js";
 import * as cartService from "./commerce.cart.service.js";
 import * as ordersService from "./commerce.orders.service.js";
+import * as checkoutSessionService from "./checkout-session.service.js";
 import { cartAddSchema, cartUpdateSchema, checkoutSchema, customerLoginSchema, customerRegisterSchema, adminListQuerySchema } from "./commerce.schemas.js";
 import { verifyCustomerToken, type CustomerActor } from "./commerce.orders.service.js";
 
@@ -154,4 +155,62 @@ export async function adminListCustomers(req: Request, res: Response) {
 }
 export async function adminGetCustomer(req: Request, res: Response) {
   res.json(await ordersService.getAdminCustomer(await adminScope(req), getParam(req, "id")));
+}
+
+function checkoutTokenFrom(req: Request): string | undefined {
+  const header = req.headers["x-checkout-token"];
+  if (typeof header === "string" && header.trim()) return header.trim();
+  const bodyToken = (req.body as { checkoutToken?: unknown } | undefined)?.checkoutToken;
+  return typeof bodyToken === "string" && bodyToken.trim() ? bodyToken.trim() : undefined;
+}
+
+export async function createCheckoutSession(req: Request, res: Response) {
+  const scope = await publicScope(getParam(req, "siteKey"));
+  const customer = await customerFromRequest(req);
+  assertCustomerScope(customer, scope);
+  const input = checkoutSchema.parse(req.body);
+  if (input.billing === undefined) input.billing = {};
+  const result = await checkoutSessionService.createCheckoutSession(scope, {
+    ...input,
+    termsAccepted: input.acceptedTerms,
+  }, {
+    customerId: customer?.id ?? null,
+    cartToken: cartTokenFrom(req),
+    clientIp: req.ip || req.socket.remoteAddress || undefined,
+  });
+  res.status(201).json(result);
+}
+
+export async function getCheckoutSession(req: Request, res: Response) {
+  const scope = await publicScope(getParam(req, "siteKey"));
+  const customer = await customerFromRequest(req);
+  assertCustomerScope(customer, scope);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await checkoutSessionService.getCheckoutSession(scope, checkoutTokenFrom(req)));
+}
+
+export async function verifyCheckoutSession(req: Request, res: Response) {
+  const scope = await publicScope(getParam(req, "siteKey"));
+  const customer = await customerFromRequest(req);
+  assertCustomerScope(customer, scope);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await checkoutSessionService.verifyCheckoutSession(scope, checkoutTokenFrom(req)));
+}
+
+export async function retryCheckoutSession(req: Request, res: Response) {
+  const scope = await publicScope(getParam(req, "siteKey"));
+  const customer = await customerFromRequest(req);
+  assertCustomerScope(customer, scope);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await checkoutSessionService.retryCheckoutSession(scope, checkoutTokenFrom(req), req.ip || req.socket.remoteAddress || undefined));
+}
+
+export async function simulateSandboxCheckout(req: Request, res: Response) {
+  const scope = await publicScope(getParam(req, "siteKey"));
+  const customer = await customerFromRequest(req);
+  assertCustomerScope(customer, scope);
+  const outcome = (req.body as { outcome?: unknown } | undefined)?.outcome;
+  if (outcome !== "approved" && outcome !== "rejected" && outcome !== "pending") throw new AppError(400, "INVALID_SANDBOX_OUTCOME", "Resultado Sandbox inválido");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await checkoutSessionService.simulateSandboxCheckoutPayment(scope, checkoutTokenFrom(req), outcome));
 }

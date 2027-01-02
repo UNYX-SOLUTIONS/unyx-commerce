@@ -58,6 +58,11 @@ export async function adminReconcile(req: Request, res: Response) {
   res.json(await service.reconcilePayment(await adminScope(req), actor.id, getParam(req, "id")));
 }
 export async function adminReconciliation(req: Request, res: Response) { res.json(await service.listReconciliation(await adminScope(req))); }
+export async function adminReconcileCheckoutSessions(req: Request, res: Response) {
+  const scope = await adminScope(req);
+  const { reconcileApprovedCheckoutSessions } = await import("../commerce/checkout-session.service.js");
+  res.json(await reconcileApprovedCheckoutSessions(scope));
+}
 
 export async function publicPaymentMethods(req: Request, res: Response) {
   const { scope, order } = await resolveOrderByToken(getParam(req, "siteKey"), getParam(req, "orderNumber"), orderToken(req));

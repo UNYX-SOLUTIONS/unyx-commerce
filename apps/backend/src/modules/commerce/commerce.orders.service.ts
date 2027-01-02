@@ -57,7 +57,7 @@ function orderOrderBy(sort: string): Prisma.OrderOrderByWithRelationInput[] {
   if (sort === "name") return [{ orderNumber: "asc" }];
   return [{ createdAt: "desc" }];
 }
-function publicOrder(order: Prisma.OrderGetPayload<{ include: { items: true; history: true } }>) {
+export function publicOrder(order: Prisma.OrderGetPayload<{ include: { items: true; history: true } }>) {
   return { id: order.id, orderNumber: order.orderNumber, status: order.status, paymentStatus: order.paymentStatus, fulfillmentStatus: order.fulfillmentStatus, currency: order.currency, subtotalCents: order.subtotalCents, discountCents: order.discountCents, taxCents: order.taxCents, totalCents: order.totalCents, buyer: { firstName: (order.buyer as { firstName?: string }).firstName ?? "", lastName: (order.buyer as { lastName?: string }).lastName ?? "", email: (order.buyer as { email?: string }).email ?? "" }, createdAt: order.createdAt.toISOString(), updatedAt: order.updatedAt.toISOString(), items: order.items.map((i) => ({ id: i.id, productId: i.productId, variantId: i.variantId, productName: i.productName, sku: i.sku, productType: i.productType, imageUrl: i.imageUrl, quantity: i.quantity, unitPriceCents: i.unitPriceCents, subtotalCents: i.subtotalCents, taxCents: i.taxCents, totalCents: i.totalCents, currency: i.currency })) };
 }
 

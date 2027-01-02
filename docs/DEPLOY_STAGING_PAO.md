@@ -114,3 +114,8 @@ docker inspect pao-barzallo-dev-bff --format '{{.State.Status}} {{json .State.He
 ```
 No ejecutar `docker compose config` sin `--quiet`, ni `env`/`printenv`/`docker inspect` completo en canales compartidos. Pino redacta credenciales/tokens; no copiar `.env.staging` a tickets/logs.
 
+
+## 10. Fase 10D — Flujo Datafast y migración
+- Aplicar en Commerce la migración aditiva `20270102210000_phase10d_datafast_checkout` mediante el flujo normal de `deploy.sh`; no borra pedidos/pagos históricos.
+- Configurar Datafast SANDBOX en Commerce DEV (Pagos > Métodos de pago): `entityId`, `bearerToken`, `merchantId`, `terminalId`, `shopperResultUrl=https://dev.pbarzallo.unyxsolutions.com/checkout/resultado` (https), opcional `baseUrl` test o timeout; nunca PAN/CVV; producción bloqueada.
+- Pao no requiere variables Datafast: el BFF almacena token de sesión de checkout y el frontend recibe `checkoutId`/`widgetBaseUrl`/`shopperResultUrl` públicos. Verificar que CheckoutPage muestra datos de facturación/impuestos, PaymentPage carga widget oficial y CheckoutResultPage solo muestra número de pedido tras `APPROVED`; probar pendiente/rechazado/reintento y recuperación admin de pagos aprobados sin pedido.

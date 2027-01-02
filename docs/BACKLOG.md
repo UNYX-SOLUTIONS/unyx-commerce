@@ -1,7 +1,18 @@
 # Backlog de UNYX Commerce
 
-Actualizado: 2026-01-02 (Fase 10C — correcciones derivadas de la validación real en staging).
-Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.25.md`, `docs/FASE10C_CORRECCIONES_STAGING.md`, `docs/FASE10B_RECTIFICACION_PAO_INDEPENDIENTE.md`, `docs/PROGRESO_LANZAMIENTO_PAO.md`, `docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`.
+Actualizado: 2026-01-02 (Fase 10D — Datafast y checkout del flujo comercial Pao).
+Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.26.md`, `docs/FASE10D_DATAFAST_CHECKOUT.md`, `docs/AUDITORIA_DATAFAST_LUXVIAJES.md`, `docs/CONTRATO_PROVEEDOR_DATAFAST.md`, `docs/PROGRESO_LANZAMIENTO_PAO.md`, `docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`.
+
+## Fase 10D — Datafast, checkout y cierre del flujo comercial (2026-01-02)
+
+- [x] Auditoría de Datafast en Luxviajes (solo lectura, sin modificar/copiar credenciales) y contrato documentado; arquitectura de pagos/checkout Commerce/Pao revisada.
+- [x] Migración aditiva: `CheckoutSession`/`CheckoutSessionHistory`, `Payment.checkoutSessionId`, `Payment.orderId`/`PaymentEvent.orderId` opcionales; históricos preservados.
+- [x] Datafast dentro del motor de pagos: adaptador multitenant, credenciales cifradas/enmascaradas/auditadas, rechazo PAN/CVV, bloqueo producción, timeout/reintento GET, verificación server-to-server y mapeo de estados sin inventar webhook; mocks `datafastProvider.test.ts`.
+- [x] Checkout sin pedido previo: snapshot de productos/versiones digitales/imagen/impuestos configurables/comprador/facturación/términos; pago/attempt previos; pedido único solo tras `PAID` validado; consistencia en dos fases, idempotencia, outbox deduplicado y recuperación admin; pruebas `checkoutSession.test.ts`.
+- [x] Admin Pagos/Transacciones/Conciliación con Datafast y pagos sin pedido (“Checkout sin pedido”), detalle saneado, endpoint de recuperación de sesiones aprobadas; bloqueo producción.
+- [x] Pao BFF/frontend: sesiones de checkout Datafast con token en sesión BFF, widget oficial, estados procesando/aprobado/rechazado/pendiente/expirado, reintento, número de pedido solo confirmado, activación de cuenta, descargas; imágenes/impuestos/etiquetas/textos corregidos; tests Pao 84/84 y BFF 48/48 (integración Nginx+BFF 10/10).
+- [x] Documentación: `FASE10D_DATAFAST_CHECKOUT.md`, `AUDITORIA_DATAFAST_LUXVIAJES.md`, `CONTRATO_PROVEEDOR_DATAFAST.md`, matriz INC-26..32 (reconciliada desde propuestas INC-41..47), maestro v0.26, checklist, BACKLOG, PROGRESO y DEPLOY. Luxviajes intacto; sin VPS/despliegue/cobros reales.
+- [ ] Pendiente: credenciales Sandbox propias de Pao/Datafast, Sandbox real, pruebas DB/PostgreSQL de concurrencia y recuperación, E2E Playwright en VPS, resolución de reservas con hold vencido/pago tardío, incidencias CMS/MIME no críticas.
 
 ## Fase 10C — Correcciones derivadas de la validación real en staging (2026-01-02)
 

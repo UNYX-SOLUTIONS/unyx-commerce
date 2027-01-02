@@ -33,3 +33,7 @@
 - [ ] Backups/restore y monitoreo/alertas definidos; TLS/DNS/Traefik actualizados por administrador autorizado.
 - [ ] `bash deploy-production.sh --check` y autorización `--confirm-production`/`ALLOW_PRODUCTION_DEPLOY`; despliegue controlado y validación post-despliegue.
 
+
+- [ ] 10D: Datafast configurado en Commerce DEV (Sandbox, credenciales propias cifradas; sin PAN/CVV), bloqueo producción verificado, `shopperResultUrl` DEV `https://dev.pbarzallo.unyxsolutions.com/checkout/resultado` y PROD `https://www.paobarzallo.com/checkout/resultado`.
+- [ ] 10D: checkout invitado crea CheckoutSession + Payment antes del pedido; pendiente/rechazado/expirado no crean pedido; aprobado crea un único pedido, permisos/outbox y recuperación admin si falla; importe/moneda/ambiente validados.
+- [ ] 10D: Pao muestra widget oficial Datafast, estados y reintento, número de pedido solo tras confirmación, oferta de activación y descargas; textos técnicos y etiquetas duplicadas ausentes; migración 20270102210000 aplicada en DEV y validada en PROD solo con autorización.

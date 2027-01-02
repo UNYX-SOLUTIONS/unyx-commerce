@@ -5,6 +5,14 @@
 
 ## Estado por bloque
 
+### 10D — Datafast y cierre del flujo comercial (2026-01-02)
+- [x] Auditoría Luxviajes (solo lectura) y contrato Datafast documentados; sin credenciales Luxviajes ni cambios en ese repo.
+- [x] Commerce: migración aditiva CheckoutSession/History y Payment/Event sin pedido; adaptador Datafast multitenant con credenciales cifradas/enmascaradas, bloqueo producción, verificación server-to-server y mapeo de estados; pruebas 6/6 + tax/view 3/3.
+- [x] Flujo checkout: snapshot/impuestos configurables, Payment/Attempt antes del pedido, pedido único tras pago aprobado, confirmación en dos fases, idempotencia, outbox deduplicado, recuperación admin; pagos pendientes/rechazados no generan pedido.
+- [x] Admin Pagos: Datafast listado/configurable con guía de campos, UI de pagos sin pedido “Checkout sin pedido”, conciliación y recuperación de sesiones aprobadas.
+- [x] Pao: checkout con facturación/teléfono/términos, widget oficial Datafast, páginas `/checkout/pago` y `/checkout/resultado`, estados/reintento/activación/descargas, token checkout solo en BFF; imágenes/impuestos/etiquetas/textos corregidos.
+- [x] Validaciones locales: Pao typecheck/build OK, tests raíz 84/84 y BFF 48/48 (integración Nginx+BFF 10/10), deploy tests 10/10, compose DEV/PROD OK; Commerce backend/frontend typecheck/lint/build OK y pruebas targeted 30/30. **Pendiente:** migración/pruebas DB con PostgreSQL, Sandbox real Datafast propio, Playwright/VPS, reservas con hold vencido y contenido CMS/fiscal productivo.
+
 ### 10C — Correcciones de validación real en staging (2026-01-02)
 - [x] **INC-25 (integrado):** HTTP 403 de carrito invitado causado por Nginx `limit_except GET` (DEV/PROD); allowlist exacta de métodos BFF, `X-Forwarded-Proto` preservado de Traefik, timeouts de proxy/streaming 300s, carrito anónimo creado en POST directo del BFF, UX de confirmación/badge/errores/duplicados y pruebas de integración Nginx-config+proxy+BFF real; `pnpm test` Pao **83/83**, BFF **47/47**. Pendiente `nginx -t` y validación real en VPS.
 - [x] **INC-16:** CORP solo cross-origin para multimedia pública (`publicUploadsRouter`) manteniendo `same-origin` en privados/errores/admin y descarga digital; validación de segmentos/scope; pruebas `publicMediaCorp.test.ts` 6/6.

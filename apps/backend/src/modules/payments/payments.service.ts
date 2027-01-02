@@ -1,14 +1,16 @@
 import { Prisma, type Order, type PaymentEnvironment, type PaymentProviderConfig, type PaymentStatus } from "@prisma/client";
+import { env } from "../../config/env.js";
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../middleware/errorHandler.js";
 export type PaymentScope = { tenantId: string; siteId: string };
 import { randomUUID } from "node:crypto";
-import { assertProviderEnvironmentAllowed, getPaymentProvider, listImplementedProviders, PaymentProviderConnectionError, PaymentProviderTimeoutError, sandboxSignature, type NormalizedProviderEvent, type PaymentProviderConfigContext } from "./payments.adapters.js";
+import { assertProviderEnvironmentAllowed, getPaymentProvider, listImplementedProviders, PaymentProviderConnectionError, PaymentProviderTimeoutError, sandboxSignature, validateDatafastCredentials, type NormalizedProviderEvent, type PaymentProviderConfigContext } from "./payments.adapters.js";
 import { decryptSecretJson, encryptSecretJson, maskCredentialFields, sanitizeForStorage } from "./payments.crypto.js";
 import { canTransitionPayment, ORDER_PAYMENT_STATUS_MAP, PAYMENT_ACTIVE_STATUSES } from "./payments.state.js";
 
 const paymentInclude = {
   order: { select: { id: true, orderNumber: true, status: true, paymentStatus: true, fulfillmentStatus: true, totalCents: true, currency: true, customerId: true, buyer: true, createdAt: true } },
+  checkoutSession: { select: { id: true, status: true, buyer: true, customerId: true, totalCents: true, currency: true, orderId: true } },
   providerConfig: { select: { id: true, provider: true, displayName: true, environment: true, accountReference: true } },
   attempts: { orderBy: { attemptNumber: "asc" as const } },
   events: { orderBy: { createdAt: "desc" as const } },
@@ -26,8 +28,16 @@ function serializeConfig(c: PaymentProviderConfig) {
 }
 function serializePayment(p: PaymentRecord) {
   return {
-    id: p.id, orderId: p.orderId, orderNumber: p.order.orderNumber, orderStatus: p.order.status, orderPaymentStatus: p.order.paymentStatus, orderFulfillmentStatus: p.order.fulfillmentStatus,
-    buyer: p.order.buyer, customerId: p.order.customerId,
+    id: p.id,
+    orderId: p.orderId ?? null,
+    orderNumber: p.order?.orderNumber ?? null,
+    orderStatus: p.order?.status ?? null,
+    orderPaymentStatus: p.order?.paymentStatus ?? null,
+    orderFulfillmentStatus: p.order?.fulfillmentStatus ?? null,
+    checkoutSessionId: p.checkoutSessionId ?? null,
+    checkoutSessionStatus: p.checkoutSession?.status ?? null,
+    buyer: p.order?.buyer ?? p.checkoutSession?.buyer ?? {},
+    customerId: p.order?.customerId ?? p.checkoutSession?.customerId ?? null,
     provider: p.provider, providerConfigId: p.providerConfigId, environment: p.environment, status: p.status,
     amountCents: p.amountCents, confirmedAmountCents: p.confirmedAmountCents, currency: p.currency,
     externalReference: p.externalReference, idempotencyKey: p.idempotencyKey, failureCode: p.failureCode, failureMessage: p.failureMessage,
@@ -43,12 +53,12 @@ function serializePayment(p: PaymentRecord) {
 export async function listPaymentProviders(scope: PaymentScope) {
   const configs = await prisma.paymentProviderConfig.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId }, orderBy: [{ priority: "asc" }, { createdAt: "desc" }] });
   const providers = listImplementedProviders().map((p) => ({ id: p.id, displayName: p.displayName, capabilities: p.capabilities }));
-  return { providers, configs: configs.map(serializeConfig), sandboxEnabled: listImplementedProviders().length > 0 };
+  return { providers, configs: configs.map(serializeConfig), sandboxEnabled: env.PAYMENTS_SANDBOX_ENABLED };
 }
 export async function upsertPaymentConfig(scope: PaymentScope, actorId: string, input: { provider: string; displayName: string; environment: PaymentEnvironment; enabled: boolean; currencies: string[]; accountReference?: string | null; credentials?: Record<string, unknown>; priority: number }, existingId?: string) {
   const provider = getPaymentProvider(input.provider);
   if (!provider) throw new AppError(400, "PAYMENT_PROVIDER_UNAVAILABLE", "Proveedor de pago no implementado o no habilitado en este entorno");
-  if (input.environment === "PRODUCTION") throw new AppError(403, "PAYMENTS_PRODUCTION_BLOCKED", "La configuración/operación de pagos en producción está bloqueada en Fase 7A");
+  if (input.environment === "PRODUCTION") throw new AppError(403, "PAYMENTS_PRODUCTION_BLOCKED", "La configuración/operación de pagos en producción está bloqueada hasta autorización explícita");
   if (input.enabled) assertProviderEnvironmentAllowed(input.environment);
   const currencies = [...new Set(input.currencies.map((c) => c.toUpperCase()))];
   let existing: PaymentProviderConfig | null = null;
@@ -61,7 +71,11 @@ export async function upsertPaymentConfig(scope: PaymentScope, actorId: string, 
   let ciphertext = existing?.credentialsCiphertext ?? null;
   let credentialFields: unknown = existing?.credentialFields ?? {};
   if (input.credentials && Object.keys(input.credentials).length > 0) {
-    if (typeof input.credentials.webhookSecret !== "string" && provider.id === "sandbox_local") throw new AppError(400, "INVALID_CREDENTIALS", "Sandbox local requiere webhookSecret en credentials");
+    if (provider.id === "sandbox_local" && typeof input.credentials.webhookSecret !== "string") throw new AppError(400, "INVALID_CREDENTIALS", "Sandbox local requiere webhookSecret en credentials");
+    if (provider.id === "datafast") {
+      const missing = validateDatafastCredentials(input.credentials);
+      if (missing.length > 0) throw new AppError(400, "INVALID_CREDENTIALS", `Datafast requiere credenciales válidas: ${missing.join(", ")}`);
+    }
     ciphertext = encryptSecretJson(input.credentials);
     const masked = maskCredentialFields(input.credentials);
     credentialFields = { configured: masked.configured, fields: masked.fields };
@@ -182,7 +196,8 @@ async function applyNormalizedPaymentEvent(tx: Prisma.TransactionClient, params:
   if (existingEvent) return { result: "DUPLICATE_EVENT", paymentId: existingEvent.paymentId, orderId: existingEvent.orderId };
   const payment = await tx.payment.findFirst({ where: { tenantId: scope.tenantId, siteId: scope.siteId, provider, environment, externalReference: event.externalReference }, include: paymentInclude });
   if (!payment) return { result: "UNMATCHED_PAYMENT", paymentId: null, orderId: null };
-  const order = payment.order as unknown as Order;
+  const order = payment.order as Order | null;
+  if (!order) return { result: "PAYMENT_WITHOUT_ORDER", paymentId: payment.id, orderId: null };
   const baseEventData = { paymentId: payment.id, orderId: payment.orderId, tenantId: scope.tenantId, siteId: scope.siteId, provider, environment, externalEventId: event.externalEventId, type: event.type, normalizedStatus: event.status, payload: sanitizeForStorage({ type: event.type, status: event.status, amountCents: event.amountCents, currency: event.currency, environment: event.environment, occurredAt: event.occurredAt }) as Prisma.InputJsonValue };
   // Validación de entorno, importe y moneda antes de confirmar
   const mismatch: { issueType: string; notes: string } | null = event.environment && event.environment !== payment.environment ? { issueType: "ENVIRONMENT_MISMATCH", notes: `Evento ${event.environment} para pago ${payment.environment}` }
@@ -195,7 +210,7 @@ async function applyNormalizedPaymentEvent(tx: Prisma.TransactionClient, params:
     if (canTransitionPayment(payment.status, "PENDING_RECONCILIATION")) {
       await tx.payment.update({ where: { id: payment.id }, data: { status: "PENDING_RECONCILIATION", failureCode: mismatch.issueType, failureMessage: mismatch.notes } });
       await tx.paymentStatusHistory.create({ data: { paymentId: payment.id, tenantId: scope.tenantId, siteId: scope.siteId, fromStatus: payment.status, toStatus: "PENDING_RECONCILIATION", note: mismatch.notes } });
-      await tx.order.update({ where: { id: payment.orderId }, data: { paymentStatus: "PENDING_RECONCILIATION" } });
+      await tx.order.update({ where: { id: order.id }, data: { paymentStatus: "PENDING_RECONCILIATION" } });
     }
     return { result: `INCIDENT:${mismatch.issueType}`, paymentId: payment.id, orderId: payment.orderId };
   }
@@ -333,15 +348,16 @@ export async function listAdminPayments(scope: PaymentScope, q: { search?: strin
 export async function getAdminPayment(scope: PaymentScope, id: string) {
   const payment = await prisma.payment.findFirst({ where: { id, tenantId: scope.tenantId, siteId: scope.siteId }, include: paymentInclude });
   if (!payment) throw new AppError(404, "PAYMENT_NOT_FOUND", "Pago no encontrado");
-  const customer = payment.order.customerId ? await prisma.customer.findFirst({ where: { id: payment.order.customerId, tenantId: scope.tenantId, siteId: scope.siteId }, select: { id: true, email: true, firstName: true, lastName: true, phone: true } }) : null;
+  const customerId = payment.order?.customerId ?? payment.checkoutSession?.customerId ?? null;
+  const customer = customerId ? await prisma.customer.findFirst({ where: { id: customerId, tenantId: scope.tenantId, siteId: scope.siteId }, select: { id: true, email: true, firstName: true, lastName: true, phone: true } }) : null;
   const outbox = await prisma.outboxEvent.findMany({ where: { aggregateType: "Payment", aggregateId: payment.id, tenantId: scope.tenantId, siteId: scope.siteId }, orderBy: { createdAt: "desc" } });
-  return { ...serializePayment(payment), buyer: sanitizeForStorage(payment.order.buyer), customer, outboxEvents: outbox.map((e) => ({ id: e.id, type: e.type, status: e.status, dedupeKey: e.dedupeKey, createdAt: e.createdAt.toISOString() })) };
+  return { ...serializePayment(payment), buyer: sanitizeForStorage(payment.order?.buyer ?? payment.checkoutSession?.buyer ?? {}), customer, outboxEvents: outbox.map((e) => ({ id: e.id, type: e.type, status: e.status, dedupeKey: e.dedupeKey, createdAt: e.createdAt.toISOString() })) };
 }
 export async function listReconciliation(scope: PaymentScope) {
   const payments = await prisma.payment.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId, OR: [{ status: { in: ["UNCERTAIN", "PENDING_RECONCILIATION"] } }, { reconciliations: { some: { status: { in: ["PENDING", "INCIDENT"] } } } }] }, include: paymentInclude, orderBy: { createdAt: "desc" }, take: 100 });
   const webhooks = await prisma.paymentWebhookEvent.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId, status: { in: ["FAILED", "REJECTED", "RECEIVED"] } }, orderBy: { receivedAt: "desc" }, take: 50 });
   const reconciliations = await prisma.paymentReconciliation.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId }, orderBy: { createdAt: "desc" }, take: 100, include: { payment: { select: { order: { select: { orderNumber: true } } } } } });
-  return { payments: payments.map(serializePayment), reconciliations: reconciliations.map((r) => ({ id: r.id, paymentId: r.paymentId, orderNumber: r.payment.order.orderNumber, status: r.status, issueType: r.issueType, expectedAmountCents: r.expectedAmountCents, confirmedAmountCents: r.confirmedAmountCents, expectedCurrency: r.expectedCurrency, confirmedCurrency: r.confirmedCurrency, notes: r.notes, createdAt: r.createdAt.toISOString(), resolvedAt: r.resolvedAt?.toISOString() ?? null })), failedWebhooks: webhooks.map((w) => ({ id: w.id, provider: w.provider, environment: w.environment, externalEventId: w.externalEventId, status: w.status, error: w.error, receivedAt: w.receivedAt.toISOString() })) };
+  return { payments: payments.map(serializePayment), reconciliations: reconciliations.map((r) => ({ id: r.id, paymentId: r.paymentId, orderNumber: r.payment.order?.orderNumber ?? null, status: r.status, issueType: r.issueType, expectedAmountCents: r.expectedAmountCents, confirmedAmountCents: r.confirmedAmountCents, expectedCurrency: r.expectedCurrency, confirmedCurrency: r.confirmedCurrency, notes: r.notes, createdAt: r.createdAt.toISOString(), resolvedAt: r.resolvedAt?.toISOString() ?? null })), failedWebhooks: webhooks.map((w) => ({ id: w.id, provider: w.provider, environment: w.environment, externalEventId: w.externalEventId, status: w.status, error: w.error, receivedAt: w.receivedAt.toISOString() })) };
 }
 export async function listAvailablePaymentMethods(scope: PaymentScope) {
   const configs = await prisma.paymentProviderConfig.findMany({ where: { tenantId: scope.tenantId, siteId: scope.siteId, environment: "SANDBOX", enabled: true }, orderBy: { priority: "asc" } });
@@ -395,3 +411,6 @@ export async function simulateSandboxPayment(
     "x-sandbox-signature": signature,
   });
 }
+
+
+

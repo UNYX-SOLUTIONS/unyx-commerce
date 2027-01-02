@@ -710,6 +710,17 @@ model CartItem {
   @@index([tenantId, siteId, productId])
 }
 
+enum CheckoutSessionStatus {
+  PAYMENT_PENDING
+  PROCESSING
+  APPROVED
+  REJECTED
+  FAILED
+  EXPIRED
+  ABANDONED
+  NEEDS_RECONCILIATION
+}
+
 enum OrderStatus {
   PENDING_PAYMENT
   CONFIRMED
@@ -887,6 +898,58 @@ model OrderEvent {
 
   @@index([orderId])
 }
+model CheckoutSession {
+  id                String                @id @default(cuid())
+  tenantId          String
+  siteId            String
+  status            CheckoutSessionStatus @default(PAYMENT_PENDING)
+  provider          String
+  environment       PaymentEnvironment
+  providerConfigId  String?
+  publicTokenHash   String                @unique
+  cartId            String?
+  customerId        String?
+  buyer             Json
+  billing           Json
+  termsVersion      String
+  termsAcceptedAt   DateTime
+  currency          String
+  subtotalCents     Int
+  discountCents     Int                   @default(0)
+  taxCents          Int
+  base0Cents        Int
+  baseImpCents      Int
+  ivaCents          Int
+  totalCents        Int
+  itemCount         Int
+  items             Json
+  idempotencyKey    String
+  orderId           String?               @unique
+  expiresAt         DateTime
+  payments          Payment[]
+  history           CheckoutSessionHistory[]
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  @@unique([siteId, idempotencyKey])
+  @@index([tenantId, siteId, status])
+  @@index([tenantId, siteId, createdAt])
+}
+
+model CheckoutSessionHistory {
+  id                String          @id @default(cuid())
+  checkoutSessionId String
+  checkoutSession   CheckoutSession @relation(fields: [checkoutSessionId], references: [id], onDelete: Cascade)
+  tenantId          String
+  siteId            String
+  fromStatus        CheckoutSessionStatus?
+  toStatus          CheckoutSessionStatus
+  note              String?
+  createdAt         DateTime        @default(now())
+
+  @@index([checkoutSessionId])
+}
+
 model PaymentProviderConfig {
   id                    String   @id @default(cuid())
   tenantId              String
@@ -934,8 +997,10 @@ model Payment {
   tenant                Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   siteId                String
   site                  Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  orderId               String
-  order                 Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  orderId               String?
+  order                 Order?   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  checkoutSessionId     String?
+  checkoutSession       CheckoutSession? @relation(fields: [checkoutSessionId], references: [id], onDelete: SetNull)
   providerConfigId      String
   providerConfig        PaymentProviderConfig @relation(fields: [providerConfigId], references: [id], onDelete: Restrict)
   provider              String
@@ -959,6 +1024,7 @@ model Payment {
   @@unique([siteId, idempotencyKey])
   @@index([tenantId, siteId, status])
   @@index([orderId])
+  @@index([checkoutSessionId])
 }
 
 model PaymentAttempt {
@@ -986,7 +1052,7 @@ model PaymentEvent {
   id                String   @id @default(cuid())
   paymentId         String?
   payment           Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
-  orderId           String
+  orderId           String?
   tenantId          String
   siteId            String
   provider          String
@@ -1868,3 +1934,4 @@ model BookingReminder {
   @@index([tenantId, siteId, status, dueAt])
   @@index([bookingId, status])
 }
+

@@ -66,3 +66,6 @@ PRODUCTION_IMAGE_TAG=<tag-anterior> docker compose -f docker-compose.production.
 - Sesiones BFF en memoria (reinicio = re-login/carrito invitado perdido); evaluar almacén persistente si se requiere HA.
 - Proveedor de pago real no seleccionado (no asumir Datafast); correos reales solo tras configuración/autorización SMTP/SPF/DKIM/DMARC.
 
+
+## 7. Fase 10D — Datafast producción (bloqueada)
+- Datafast PRODUCTION permanece bloqueada en código (`PAYMENTS_PRODUCTION_BLOCKED`) hasta autorización explícita. Antes de habilitar: validar contrato/credenciales productivas, requisitos PCI/SAQ y 3DS con Datafast/adquirente, configurar `shopperResultUrl=https://www.paobarzallo.com/checkout/resultado`, migración aditiva aplicada y pruebas Sandbox/E2E aprobadas. No usar credenciales de Luxviajes.

@@ -19,7 +19,7 @@ export default function PaymentDetailPage() {
   const scope = useMemo(() => ({ tenantId: tenantId ?? "", siteId: siteId ?? "" }), [tenantId, siteId]);
   const { showSuccess, showError } = useToast();
   const [loading, setLoading] = useState(true);
-  const [payment, setPayment] = useState<(PaymentSummary & { buyer: Record<string, unknown>; customer: { id: string; email: string; firstName: string; lastName: string } | null; orderFulfillmentStatus?: string }) | null>(null);
+  const [payment, setPayment] = useState<(PaymentSummary & { buyer: Record<string, unknown>; customer: { id: string; email: string; firstName: string; lastName: string } | null; orderFulfillmentStatus?: string | null }) | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     if (!ready || !id) return;
@@ -34,12 +34,12 @@ export default function PaymentDetailPage() {
   return (
     <div className="space-y-5">
       <PageHeader title={`Transacción ${payment.id}`} subtitle={`${payment.provider} · ${payment.environment} · ${new Date(payment.createdAt).toLocaleString()}`} action={<div className="flex gap-2"><Link to="/comercio/pagos"><ActionButton size="sm" variant="secondary">Volver</ActionButton></Link>{["UNCERTAIN", "PENDING_RECONCILIATION", "PENDING", "PROCESSING"].includes(payment.status) && <ActionButton size="sm" onClick={() => void reconcile()} disabled={busy}>{busy ? "Consultando…" : "Consultar y conciliar"}</ActionButton>}</div>} />
-      <div className="flex flex-wrap gap-2"><StatusBadge status={STATUS[payment.status] ?? payment.status} /><StatusBadge status={payment.environment} /><StatusBadge status={`Pedido: ${payment.orderNumber}`} /></div>
+      <div className="flex flex-wrap gap-2"><StatusBadge status={STATUS[payment.status] ?? payment.status} /><StatusBadge status={payment.environment} /><StatusBadge status={payment.orderNumber ? `Pedido: ${payment.orderNumber}` : "Checkout sin pedido"} /></div>
       <InfoBadge variant="info">Solo información técnica sanitizada. No se muestran credenciales, secretos ni datos de tarjetas. Una autorización no habilita entrega digital.</InfoBadge>
       <div className="grid gap-5 lg:grid-cols-3">
         <Card hover={false} className="space-y-2 p-5 text-sm lg:col-span-2">
           <h2 className="font-display text-base font-bold">Resumen financiero</h2>
-          <p><strong>Pedido:</strong> <Link to={`/comercio/pedidos/${payment.orderId}`} className="text-blue-600 hover:underline">{payment.orderNumber}</Link> · Estado pedido: {payment.orderStatus} · Pago pedido: {payment.orderPaymentStatus} · Entrega: {payment.orderFulfillmentStatus ?? "—"}</p>
+          <p><strong>Pedido:</strong> {payment.orderId ? <Link to={`/comercio/pedidos/${payment.orderId}`} className="text-blue-600 hover:underline">{payment.orderNumber}</Link> : <span>Checkout sin pedido asociado</span>} · Estado pedido: {payment.orderStatus ?? "—"} · Pago pedido: {payment.orderPaymentStatus ?? "—"} · Entrega: {payment.orderFulfillmentStatus ?? "—"}</p>
           <p><strong>Cliente:</strong> {payment.customer ? `${payment.customer.firstName} ${payment.customer.lastName} (${payment.customer.email})` : String((payment.buyer as { email?: string }).email ?? "Invitado")}</p>
           <p><strong>Referencia interna:</strong> {payment.id}</p>
           <p><strong>Referencia externa:</strong> {payment.externalReference ?? "—"}</p>
@@ -62,3 +62,4 @@ export default function PaymentDetailPage() {
     </div>
   );
 }
+

@@ -16,6 +16,7 @@ paymentsAdminRouter.post("/configs/:id/test", finance, controller.adminTestConfi
 paymentsAdminRouter.get("/configs/:id/history", read, controller.adminConfigHistory);
 paymentsAdminRouter.get("/", read, controller.adminListPayments);
 paymentsAdminRouter.get("/reconciliation", read, controller.adminReconciliation);
+paymentsAdminRouter.post("/reconciliation/checkout-sessions", finance, controller.adminReconcileCheckoutSessions);
 paymentsAdminRouter.get("/:id", read, controller.adminGetPayment);
 paymentsAdminRouter.post("/:id/reconcile", finance, controller.adminReconcile);
 
