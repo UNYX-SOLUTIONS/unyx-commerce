@@ -1,7 +1,16 @@
-﻿# Backlog de UNYX Commerce
+# Backlog de UNYX Commerce
 
-Actualizado: 2026-01-02 (Fase 10B rectificada — Pao Barzallo independiente; Commerce como motor headless).
-Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.24.md`, `docs/FASE10B_RECTIFICACION_PAO_INDEPENDIENTE.md`, `docs/PROGRESO_LANZAMIENTO_PAO.md`, `docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`.
+Actualizado: 2026-01-02 (Fase 10C — correcciones derivadas de la validación real en staging).
+Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.25.md`, `docs/FASE10C_CORRECCIONES_STAGING.md`, `docs/FASE10B_RECTIFICACION_PAO_INDEPENDIENTE.md`, `docs/PROGRESO_LANZAMIENTO_PAO.md`, `docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`.
+
+## Fase 10C — Correcciones derivadas de la validación real en staging (2026-01-02)
+
+- [x] **INC-16:** CORP `same-origin` global de Helmet bloqueaba `/api/uploads` desde dominio Pao; `publicUploadsRouter` valida segmentos/scope, sirve únicamente visibilidad pública y añade `Cross-Origin-Resource-Policy: cross-origin` solo a multimedia pública exitosa (incluye 304); privados/errores/admin conservan `same-origin`; descarga digital con CORP explícito `same-origin`; pruebas `publicMediaCorp.test.ts` (6) con representaciones local/UNYX, traversal y aislamiento tenant/site. Sin CORS comodín ni desactivar Helmet/CORP.
+- [x] **INC-20:** DEV no indexable independiente del CMS: Commerce fuerza `indexable=false`+`X-Robots-Tag` en no producción; BFF Pao fuerza `noindex`, canonical DEV y `X-Robots-Tag`, PRODUCTION respeta SEO publicado y normaliza canonical a `https://www.paobarzallo.com`; Nginx staging añade header/robots restrictivo/sin sitemap/meta robots; frontend aplica robots/canonical/favicon; pruebas Commerce/BFF/Nginx. `INC-21` documentado en `docs/CONTRATO_IDENTIDAD_CMS.md` (Pao) con consumo de logo/favicon/menús/footer/sociales/SEO sin rediseño.
+- [x] **INC-19/INC-22:** Pao `deploy-common.sh` con reintentos HTTPS acotados (`HTTPS_VERIFY_TIMEOUT_SECONDS=180`, intervalo/probe configurables), clasificación TLS transitoria vs fallo permanente, sin curl inseguro, manejo explícito de primer despliegue y rollback; reconciliación atómica de registros `RECORD_TYPE=reconciliation`/`record_type=reconciliation` sin inventar fecha/versión previa ni rebuild/reinicio; verificación de proyecto/imágenes/health/ready/HTTPS/registros antes de no-op; pruebas shell `scripts/tests/deploy-common.test.sh` (10) incluyendo emisión tardía, timeout, DNS, rollback y reconciliación.
+- [x] **INC-23:** Pao `AppErrorBoundary`, skeleton de carga, estados de error/vacío diferenciados, contador singular/plural, placeholder accesible de imagen ausente/fallida, sin fallback de imagen estática por defecto en Commerce y `ShopSection` con estado de carga; pruebas `shopPresentation.test.tsx`.
+- [x] **INC-24:** página CMS `shop` opcional (solo 404/`UPSTREAM_NOT_FOUND`); 401/403/5xx/conexión no se ocultan; no hay productos estáticos fallback ni auto-publicación; contrato/procedimiento documentado y pruebas `usePaoPage.test.ts`.
+- [x] **INC-18 se mantiene cerrada** (VPS 16/16/16, CONSISTENT; suite local 41/41). Documentación/matriz INC-01..24, BACKLOG y maestro v0.25 actualizados; rutas VPS documentadas como `/docker/unyx-storefronts/pao-barzallo/{dev,prod}`.
 
 ## Fase 10B rectificada — Pao independiente y limpieza selectiva de Commerce (2026-01-02)
 
@@ -11,7 +20,7 @@ Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.24.md`, `docs/FAS
 - [x] Commerce limpiado selectivamente: retirados `storefronts/pao-barzallo`, `packages/storefront-bff`, `deploy-storefront.sh`, `storefront.manifest.json`, docs/contrato de centralización y la línea `.deploy-pao/` de `.gitignore`; lockfile raíz restaurado sin el paquete retirado. Se conserva la Fase 10A consolidada y todo paquete/configuración preexistente.
 - [x] INC-18 conservado y completado: imagen efectiva de Compose del backend resuelta por servicio (`docker compose config backend` + parser por sección), no por la primera imagen global (`postgres`); aplicado en `deploy.sh` y `_migrations.sh`; 3 pruebas de regresión nuevas y suite completa de scripts de despliegue ejecutada.
 - [x] Validaciones Pao independiente: instalación congelada frontend y BFF, type-check, tests (frontend/raíz 57/57 incluyendo BFF; BFF 34/34), build frontend/BFF, compose DEV/PROD `config --quiet`, `bash -n`, contextos locales, escaneo de bundle sin secretos y sin referencias cruzadas a otros repositorios. `demos_unyx` intacto (`de3b9d5`).
-- [x] Documentación actualizada: guías DEV/PROD independientes (`/docker/pao-barzallo-dev`, `/docker/pao-barzallo-prod`), reporte de rectificación, maestro v0.24, progreso/plan/matriz INC-01..18. Validación Docker/VPS real no ejecutada localmente.
+- [x] Documentación actualizada: guías DEV/PROD independientes (`/docker/unyx-storefronts/pao-barzallo/dev`, `/docker/unyx-storefronts/pao-barzallo/prod`), reporte de rectificación, maestro v0.24, progreso/plan/matriz INC-01..18. Validación Docker/VPS real no ejecutada localmente.
 
 ## Fase 10A consolidada — MVP comercial Pao (implementado local, sin desplegar) (2026-01-02)
 
@@ -248,3 +257,4 @@ Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.24.md`, `docs/FAS
 ## Fase preparación despliegue VPS (2026-12-31)
 - Preparado: dominios definitivos dev/prod, compose con red Traefik externa y prefijos por instancia, scripts preflight/install/update/secrets, bootstrap seguro superadmin, seed sin usuarios por defecto fuera de desarrollo, plantillas Pao dev/prod, docs de despliegue/instalación/validación real.
 - Pendiente/bloqueado: autorización de despliegue/DNS/Traefik, inspección SSH (sin acceso configurado), host Docker autorizado, proyecto/API Key de pruebas UNYX Storage; no producción.
+

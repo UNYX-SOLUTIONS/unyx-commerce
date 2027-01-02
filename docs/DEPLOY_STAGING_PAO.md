@@ -6,19 +6,20 @@
 
 ## 1. Repositorio y estructura
 - **Repositorio Pao:** `https://github.com/UNYX-SOLUTIONS/pao-barzallo.git`, rama `main`.
-- **Directorio VPS:** `/docker/pao-barzallo-dev`.
+- **Directorio VPS:** `/docker/unyx-storefronts/pao-barzallo/dev`.
 - **Contenido:** frontend en raíz (`src/`, `public/`, `index.html`, `vite.config.ts`), BFF propio en `server/` (`@unyx/storefront-bff`), `scripts/deploy-common.sh`, `deploy-staging.sh`, `docker-compose.staging.yml`, `Dockerfile.frontend`, `nginx.staging.conf`, `assets/`, `.env.staging.example`.
 - **Contextos Docker:** BFF `./server`; frontend `.`. Sin dependencias de `unyx_commerce` ni `packages/storefront-bff`.
 - Proyecto Compose `pao-barzallo-dev`; contenedores `pao-barzallo-dev-frontend`/`pao-barzallo-dev-bff`; imágenes `unyx-pao-barzallo-dev-*:<tag>`; red privada `172.30.0.0/24`; router/servicio Traefik `pao-barzallo-dev`; dominio `dev.pbarzallo.unyxsolutions.com`. BFF sin puertos publicados al host.
 
 ## 2. Configuración inicial en VPS (manual)
 ```bash
-cd /docker
-git clone --branch main https://github.com/UNYX-SOLUTIONS/pao-barzallo.git pao-barzallo-dev
+mkdir -p /docker/unyx-storefronts/pao-barzallo
+cd /docker/unyx-storefronts/pao-barzallo
+git clone --branch main https://github.com/UNYX-SOLUTIONS/pao-barzallo.git dev
 # Si ya existe:
-cd /docker/pao-barzallo-dev && git pull --ff-only
+cd /docker/unyx-storefronts/pao-barzallo/dev && git pull --ff-only
 
-cd /docker/pao-barzallo-dev
+cd /docker/unyx-storefronts/pao-barzallo/dev
 cp .env.staging.example .env.staging
 chmod 600 .env.staging
 ```
@@ -35,7 +36,7 @@ Completar manualmente en `.env.staging` (nunca en Git/build args/bundle):
 
 ## 3. Verificaciones previas (solo lectura)
 ```bash
-cd /docker/pao-barzallo-dev
+cd /docker/unyx-storefronts/pao-barzallo/dev
 nslookup dev.pbarzallo.unyxsolutions.com
 docker network ls
 bash deploy-staging.sh --check
@@ -43,9 +44,14 @@ bash deploy-staging.sh --status
 ```
 `--check` valida variables requeridas sin imprimir secretos, Compose (`docker compose config --quiet`), daemon Docker, red Traefik, DNS y capacidad (RAM≥512 MB, disco≥4 GB; override solo justificado `SKIP_CAPACITY_CHECK=true`); no compila ni modifica contenedores. `--status` muestra contenedores, healthchecks, `/ready` autenticado y HTTPS.
 
+## 3.1 Verificación HTTPS y reconciliación (Fase 10C)
+- `deploy-staging.sh` reintenta de forma acotada fallos transitorios de certificado/TLS (p. ej. Traefik aún emitiendo el primer certificado ACME) con `HTTPS_VERIFY_TIMEOUT_SECONDS=180` por defecto, `HTTPS_VERIFY_INTERVAL_SECONDS=5` y `HTTPS_PROBE_TIMEOUT_SECONDS=15`. DNS inválido/HTTP 4xx fallan como permanentes; nunca se declara exitoso sin certificado válido ni se usa modo inseguro de curl. Un rollback solo se ejecuta si existe una imagen anterior real; en el primer despliegue se informa explícitamente que no hay versión previa.
+- Antes de declarar no-op se verifica configuración Compose, labels de proyecto/servicio Docker, imágenes en ejecución, healthchecks, `/ready`, HTTPS y consistencia de `.deployed-version`/`.deploy-pao/staging/last.env`. Si el servicio quedó healthy pero los registros faltan o son inconsistentes, se reconstruyen atómicamente con `RECORD_TYPE=reconciliation` (sin inventar fecha/versión anterior, sin rebuild ni reinicio).
+- Verificar SEO/CORP/Shop en staging: `curl -sSI https://dev.pbarzallo.unyxsolutions.com/` debe incluir `X-Robots-Tag: noindex, nofollow, noarchive`; `/robots.txt` debe responder `Disallow: /`; `/sitemap.xml` debe ser 404; `/api/storefront/site` debe devolver `globals.seo.indexable=false` y canonical DEV; las imágenes `/api/uploads/...` deben responder con `Cross-Origin-Resource-Policy: cross-origin` y cargar desde el navegador. Si la página CMS `shop` no está publicada, `/api/storefront/pages/shop` responde 404 y la tienda debe seguir operando con contenido base.
+
 ## 4. Build y arranque
 ```bash
-cd /docker/pao-barzallo-dev
+cd /docker/unyx-storefronts/pao-barzallo/dev
 bash deploy-staging.sh
 ```
 El script (`scripts/deploy-common.sh`):
@@ -77,7 +83,7 @@ curl -fsS https://dev.pbarzallo.unyxsolutions.com/api/storefront/catalog/product
 
 ## 7. Actualización posterior
 ```bash
-cd /docker/pao-barzallo-dev
+cd /docker/unyx-storefronts/pao-barzallo/dev
 git pull --ff-only
 bash deploy-staging.sh --check
 bash deploy-staging.sh
@@ -89,16 +95,17 @@ Idempotente: misma versión healthy/verificada informa no-op sin rebuild. Actual
 - Automático por script si falla arranque/verificación y existe imagen anterior.
 - Manual sin borrar volúmenes/datos:
 ```bash
-cd /docker/pao-barzallo-dev
+cd /docker/unyx-storefronts/pao-barzallo/dev
 STAGING_IMAGE_TAG=<tag-anterior> docker compose -f docker-compose.staging.yml --env-file .env.staging up -d --no-build
 ```
 - Retirar solo este proyecto: `docker compose -f docker-compose.staging.yml --env-file .env.staging down` (sin `-v`). No afecta `pbarzallo.unyxsolutions.com` ni Commerce.
 
 ## 9. Logs sin secretos
 ```bash
-cd /docker/pao-barzallo-dev
+cd /docker/unyx-storefronts/pao-barzallo/dev
 docker compose -f docker-compose.staging.yml --env-file .env.staging logs --tail=100 pao-barzallo-dev-bff
 docker compose -f docker-compose.staging.yml --env-file .env.staging logs --tail=100 pao-barzallo-dev-frontend
 docker inspect pao-barzallo-dev-bff --format '{{.State.Status}} {{json .State.Health}}'
 ```
 No ejecutar `docker compose config` sin `--quiet`, ni `env`/`printenv`/`docker inspect` completo en canales compartidos. Pino redacta credenciales/tokens; no copiar `.env.staging` a tickets/logs.
+

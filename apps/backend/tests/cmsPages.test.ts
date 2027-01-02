@@ -34,7 +34,7 @@ const prismaMock = vi.hoisted(() => {
 vi.mock("../src/config/prisma.js", () => ({ prisma: prismaMock }));
 
 import { archivePage, publishPage, savePageDraft } from "../src/modules/cms/pages.service.js";
-import { getStorefrontPage } from "../src/modules/storefront/storefront.service.js";
+import { applyStorefrontSeoPolicy, getStorefrontPage } from "../src/modules/storefront/storefront.service.js";
 import { AppError } from "../src/middleware/errorHandler.js";
 
 const now = new Date("2026-12-20T12:00:00.000Z");
@@ -444,5 +444,27 @@ describe("storefront público", () => {
     expect(result.page.revision.blocks).toHaveLength(1);
     expect(result.page.revision.blocks[0]?.id).toBe("hero-visible");
     expect(result.page.revision.blocks[0]?.props.headline).toBe("Visible");
+  });
+});
+
+describe("INC-20 — política SEO por ambiente", () => {
+  it("en ambientes no productivos fuerza indexable=false aunque el CMS publique indexable=true", () => {
+    const payload = {
+      site: { id: "site-pao" },
+      globals: { seo: { title: "Pao", canonicalUrl: "https://www.paobarzallo.com", indexable: true } },
+      page: { seo: { title: "Shop", canonicalUrl: "https://www.paobarzallo.com/shop", indexable: true } },
+    };
+    const dev = applyStorefrontSeoPolicy(payload, "staging");
+    expect(dev.globals.seo).toMatchObject({ indexable: false, canonicalUrl: "https://www.paobarzallo.com", title: "Pao" });
+    expect(dev.page.seo).toMatchObject({ indexable: false, canonicalUrl: "https://www.paobarzallo.com/shop" });
+    const pageDev = applyStorefrontSeoPolicy({ page: { seo: null } }, "development");
+    expect(pageDev.page.seo).toEqual({ indexable: false });
+  });
+
+  it("en producción respeta la configuración SEO publicada (indexable true/false)", () => {
+    const indexable = applyStorefrontSeoPolicy({ globals: { seo: { indexable: true, canonicalUrl: "https://www.paobarzallo.com" } } }, "production");
+    expect(indexable.globals.seo).toMatchObject({ indexable: true, canonicalUrl: "https://www.paobarzallo.com" });
+    const noindex = applyStorefrontSeoPolicy({ page: { seo: { indexable: false, title: "Legal" } } }, "production");
+    expect(noindex.page.seo).toEqual({ indexable: false, title: "Legal" });
   });
 });

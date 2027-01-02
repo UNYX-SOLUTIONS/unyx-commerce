@@ -74,6 +74,7 @@ export async function downloadFile(req: Request, res: Response) {
     res.setHeader("Pragma", "no-cache");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     res.setHeader("X-Download-Kind", "buyer");
     const stream = createReadStream(file.filePath);
     try { await pipeline(stream, res); } catch (streamError) { if (!res.headersSent) throw streamError; res.destroy(streamError instanceof Error ? streamError : undefined); }

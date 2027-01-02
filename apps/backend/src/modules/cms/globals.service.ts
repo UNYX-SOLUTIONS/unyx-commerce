@@ -36,7 +36,7 @@ export const GLOBAL_DEFAULTS: {
     developerUrl: "https://www.unyxsolutions.com/",
     showDeveloperCredit: true,
   },
-  SEO: { title: "Pao Barzallo", description: "Viajes, negocios y una vida llena de posibilidades.", ogImageMediaId: null, canonicalUrl: "https://paobarzallo.com", indexable: true },
+  SEO: { title: "Pao Barzallo", description: "Viajes, negocios y una vida llena de posibilidades.", ogImageMediaId: null, canonicalUrl: "https://www.paobarzallo.com", indexable: true },
 };
 
 const globalInclude = {
@@ -212,3 +212,4 @@ export async function getStorefrontGlobals(scope: SiteScope) {
     seo: parseGlobalData("SEO", fallback("SEO")),
   };
 }
+

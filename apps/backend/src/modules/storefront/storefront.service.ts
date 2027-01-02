@@ -1,5 +1,6 @@
-﻿import type { MenuItem, MenuLocation } from "@prisma/client";
+import type { MenuItem, MenuLocation } from "@prisma/client";
 import type { CmsBlockInput } from "@unyx-commerce/shared-schemas";
+import { env } from "../../config/env.js";
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { extractMediaIds } from "../cms/blocks.js";
@@ -7,6 +8,31 @@ import { resolveMediaAssetMap } from "../cms/media.service.js";
 import { getThemeForStorefront } from "../cms/theme.service.js";
 import { getStorefrontGlobals } from "../cms/globals.service.js";
 import type { SiteScope } from "../cms/scope.js";
+
+function withNoIndexSeo(value: unknown): unknown {
+  const seo = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return { ...seo, indexable: false };
+}
+
+/**
+ * INC-20: los ambientes no productivos nunca exponen SEO indexable aunque el
+ * CMS publicado tenga indexable=true. Producción conserva la configuración publicada.
+ */
+export function applyStorefrontSeoPolicy<T extends Record<string, unknown>>(payload: T, appEnv: string = env.APP_ENV): T {
+  if (appEnv === "production") return payload;
+  let result: Record<string, unknown> = payload;
+  const globals = payload.globals;
+  if (globals && typeof globals === "object" && !Array.isArray(globals)) {
+    const current = globals as Record<string, unknown>;
+    result = { ...result, globals: { ...current, seo: withNoIndexSeo(current.seo) } };
+  }
+  const page = payload.page;
+  if (page && typeof page === "object" && !Array.isArray(page)) {
+    const current = page as Record<string, unknown>;
+    result = { ...result, page: { ...current, seo: withNoIndexSeo(current.seo) } };
+  }
+  return result as T;
+}
 
 async function resolvePublicSite(siteKey: string): Promise<SiteScope> {
   const key = siteKey.trim();
@@ -74,12 +100,12 @@ export async function getStorefrontSite(siteKey: string) {
   ]);
 
   const globals = await getStorefrontGlobals(scope);
-  return {
+  return applyStorefrontSeoPolicy({
     site: publicSite(scope.site),
     theme,
     menus: { header, footer },
     globals,
-  };
+  });
 }
 
 export async function getStorefrontPage(siteKey: string, slug: string) {
@@ -107,7 +133,7 @@ export async function getStorefrontPage(siteKey: string, slug: string) {
   const assets = await resolveMediaAssetMap(scope, extractMediaIds(blocks));
   const theme = await getThemeForStorefront(scope);
 
-  return {
+  return applyStorefrontSeoPolicy({
     site: publicSite(scope.site),
     theme,
     page: {
@@ -124,7 +150,7 @@ export async function getStorefrontPage(siteKey: string, slug: string) {
       },
       assets,
     },
-  };
+  });
 }
 
 export async function getStorefrontMenu(siteKey: string, location: MenuLocation) {

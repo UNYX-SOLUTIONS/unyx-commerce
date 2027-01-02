@@ -30,7 +30,7 @@ D:\Trabajos\_UNYX\luxviajes\pao-barzallo/
 - Descartados `dist/` y estado antiguo `.deploy-pao/logs` (respaldados); `node_modules` no versionado y reinstalado con `--frozen-lockfile`.
 - Retirados del repo nuevo los archivos del demo estático histórico (`deploy.sh`, `docker-compose.yml`, `Dockerfile`, `nginx.conf`), que apuntaban al contenedor `paola_luxviajes_demo` y dominio histórico. Siguen intactos en `demos_unyx` y a nivel del demo desplegado; no se modificó `pbarzallo.unyxsolutions.com`.
 - Contextos Docker: BFF `./server`, frontend `.`; sin referencias a `unyx_commerce`, `demos_unyx`, `packages/storefront-bff` ni `../../`.
-- Infraestructura definitiva: DEV `/docker/pao-barzallo-dev` (`dev.pbarzallo.unyxsolutions.com`, API `https://api.dev.commerce.unyxsolutions.com`); PROD `/docker/pao-barzallo-prod` (`www.paobarzallo.com`, API `https://api.commerce.unyxsolutions.com`). Proyectos/contenedores/imágenes/redes/credenciales por entorno; BFF sin puertos host; Traefik solo frontend.
+- Infraestructura definitiva: DEV `/docker/unyx-storefronts/pao-barzallo/dev` (`dev.pbarzallo.unyxsolutions.com`, API `https://api.dev.commerce.unyxsolutions.com`); PROD `/docker/unyx-storefronts/pao-barzallo/prod` (`www.paobarzallo.com`, API `https://api.commerce.unyxsolutions.com`). Proyectos/contenedores/imágenes/redes/credenciales por entorno; BFF sin puertos host; Traefik solo frontend.
 
 ## 3. Mejoras recuperadas de la centralización
 - `server/src` sin cambios funcionales adicionales (no se creó SDK/paquete separado).
@@ -86,7 +86,7 @@ Conservado/actualizado:
 ```bash
 cd /docker
 git clone --branch main https://github.com/UNYX-SOLUTIONS/pao-barzallo.git pao-barzallo-dev   # si no existe
-cd /docker/pao-barzallo-dev
+cd /docker/unyx-storefronts/pao-barzallo/dev
 git pull --ff-only
 cp .env.staging.example .env.staging
 chmod 600 .env.staging
@@ -95,10 +95,11 @@ bash deploy-staging.sh --check
 bash deploy-staging.sh
 bash deploy-staging.sh --status
 ```
-Producción (solo autorizada): `/docker/pao-barzallo-prod`, `bash deploy-production.sh --check`, `bash deploy-production.sh --confirm-production`, `bash deploy-production.sh --status`.
+Producción (solo autorizada): `/docker/unyx-storefronts/pao-barzallo/prod`, `bash deploy-production.sh --check`, `bash deploy-production.sh --confirm-production`, `bash deploy-production.sh --status`.
 
 ## 8. Bloqueantes y pendientes
 - Sin daemon Docker local: no se ejecutó build/up/healthcheck real de imágenes ni se validó Traefik/DNS/HTTPS.
 - Sin acceso al VPS: no se ejecutó `deploy-staging.sh` ni `--status`; no se confirmó el fix INC-18 en el VPS (solo pruebas locales con mocks).
 - Validación E2E con PostgreSQL/UNYX Storage/SMTP/pagos autorizados y Playwright pendiente; no habilitar pagos/correos reales ni desplegar sin autorización.
 - Remotos: `origin` de Pao verificado como `https://github.com/UNYX-SOLUTIONS/pao-barzallo.git`; commit Pao `1b5062a` publicado en `origin/main` (push correcto, sin force).
+

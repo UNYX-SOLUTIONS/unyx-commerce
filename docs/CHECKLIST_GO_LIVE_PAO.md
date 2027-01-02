@@ -1,7 +1,7 @@
 # CHECKLIST GO-LIVE PAO BARZALLO
 
 ## Fase 1 — Staging real (bloqueante)
-- [ ] `git pull` en `/docker/pao-barzallo-dev`; `.env.staging` con credencial DEV y `BFF_SESSION_SECRET` reales; `chmod 600`.
+- [ ] `git pull` en `/docker/unyx-storefronts/pao-barzallo/dev`; `.env.staging` con credencial DEV y `BFF_SESSION_SECRET` reales; `chmod 600`.
 - [ ] `bash deploy-staging.sh --check` OK (env, compose, Docker, red Traefik, DNS `dev.pbarzallo.unyxsolutions.com`).
 - [ ] `bash deploy-staging.sh` completa; `--status` muestra BFF/frontend healthy, `/ready` OK, HTTPS OK.
 - [ ] Catálogo: productos New York/Eurotrip/Panamá publicados aparecen con imagen, precio regular/promocional, categorías y relacionados; borrador no aparece; catálogo vacío no muestra ficticios.
@@ -16,7 +16,10 @@
 - [ ] Notificaciones: confirmación pedido/pago, disponibilidad descarga, confirmación asesoría, recuperación contraseña en Sandbox/Mailpit; no duplicados; identidad Pao.
 - [ ] Seguridad navegador: localStorage/sessionStorage sin tokens sensibles; URL sin JWT/tokens de sesión; token opaco de enlace se retira de la URL tras leerlo; `x-storefront-key` ausente en bundle/Network; logs sin credenciales; headers seguridad.
 - [ ] Rate limiting por IP real detrás de Traefik/Nginx; `BFF_TRUST_PROXY` coincide con subred; spoof XFF no evade.
-- [ ] Incidencias INC-01..17 revisadas contra `MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`; regresión modo demo (`VITE_CATALOG_SOURCE=demo`, `VITE_PAO_ROOT_MODE=commercial`).
+- [ ] Incidencias INC-01..24 revisadas contra `MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`; regresión modo demo (`VITE_CATALOG_SOURCE=demo`, `VITE_PAO_ROOT_MODE=commercial`).
+- [ ] 10C: imágenes `/api/uploads/...` cargan desde `dev.pbarzallo.unyxsolutions.com` con CORP cross-origin; descargas privadas siguen `same-origin`/no-store; DEV responde `X-Robots-Tag: noindex`, `robots.txt` con `Disallow: /`, `/sitemap.xml` 404 y meta robots noindex; `/api/storefront/site` en DEV devuelve `indexable=false` y canonical DEV.
+- [ ] 10C: Shop muestra skeleton/estado vacío/placeholder de imagen/contador correcto y no queda en blanco; si la página CMS `shop` no está publicada el catálogo sigue operativo; errores 401/403/5xx se muestran como aviso/error; el diseño de Paola no cambió.
+- [ ] 10C: primer despliegue/reintento TLS informa/busca certificado sin `curl` inseguro; `bash deploy-staging.sh` sobre versión healthy sin registros reconcilia `.deployed-version`/`last.env` marcando `reconciliation` sin rebuild ni reinicio; rollback solo con tag anterior real.
 - [ ] Rollback ensayado (tag anterior + `up -d --no-build`); `docker compose down` solo del proyecto staging; web `pbarzallo.unyxsolutions.com` intacta.
 
 ## Fase 2 — Aprobaciones antes de producción
@@ -28,3 +31,4 @@
 - [ ] Sesiones BFF en memoria aceptadas o almacén persistente implementado.
 - [ ] Backups/restore y monitoreo/alertas definidos; TLS/DNS/Traefik actualizados por administrador autorizado.
 - [ ] `bash deploy-production.sh --check` y autorización `--confirm-production`/`ALLOW_PRODUCTION_DEPLOY`; despliegue controlado y validación post-despliegue.
+
