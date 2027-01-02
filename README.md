@@ -11,7 +11,11 @@ Workspace.
 
 ## Documentación
 
-- [Documento maestro funcional v0.21](docs/UNYX_Commerce_Documento_Maestro_v0.21.md)
+- [Documento maestro funcional v0.22](docs/UNYX_Commerce_Documento_Maestro_v0.22.md)
+- [Fase 10A.2: UNYX Storefront BFF y conexión real del catálogo](docs/FASE10A_2_STOREFRONT_BFF.md)
+- [Validación Fase 10A.2](docs/VALIDACION_FASE10A_2.md)
+- [Despliegue staging Pao Barzallo (BFF + frontend)](docs/DEPLOY_STAGING_PAO.md)
+- [Reutilización UNYX Storefront BFF](docs/UNYX_STOREFRONT_BFF_REUTILIZACION.md)
 - [Fase 9B.4: seguridad y descarga de archivos digitales](docs/FASE9B_4_SEGURIDAD_DESCARGAS_DIGITALES.md)
 - [Validación Fase 9B.4](docs/VALIDACION_FASE9B_4.md)
 - [Fase 9B.3: consistencia de imagen y migraciones en el despliegue](docs/FASE9B_3_CONSISTENCIA_MIGRACIONES.md)
