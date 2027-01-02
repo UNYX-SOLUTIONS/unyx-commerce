@@ -446,13 +446,24 @@ backup_volumes_match() {
 
 # --- Diagnóstico de migraciones (solo lectura) --------------------------------
 migration_effective_image_for_tag() {
-  local tag="$1" effective=""
+  local tag="$1" effective="" rendered=""
   [ -n "$tag" ] || return 0
-  effective="$(UNYX_COMMERCE_IMAGE_TAG="$tag" docker compose --env-file "$ENV_FILE" config --images backend 2>/dev/null | head -n 1 | tr -d '\r')"
+  # INC-18: consulta estructurada del servicio backend (no la primera imagen de todo Compose,
+  # que puede ser postgres/frontend según el orden de servicios).
+  rendered="$(UNYX_COMMERCE_IMAGE_TAG="$tag" docker compose --env-file "$ENV_FILE" config backend 2>/dev/null || true)"
+  effective="$(printf '%s\n' "$rendered" | awk '
+    /^services:[[:space:]]*$/ { in_services=1; next }
+    in_services && /^  backend:[[:space:]]*$/ { in_backend=1; next }
+    in_backend && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { exit }
+    in_backend && /^[[:space:]]+image:[[:space:]]*/ {
+      sub(/^[[:space:]]+image:[[:space:]]*/, "");
+      gsub(/["'"'"']/, "");
+      gsub(/\r/, "");
+      print;
+      exit
+    }
+  ')"
   effective="$(printf '%s' "$effective" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-  if [ -z "$effective" ]; then
-    effective="$(UNYX_COMMERCE_IMAGE_TAG="$tag" docker compose --env-file "$ENV_FILE" config 2>/dev/null | awk '/^  backend:/{inside=1;next} inside && /^  [A-Za-z0-9_-]+:/{exit} inside && /^[[:space:]]+image:/{print $2; exit}' | tr -d '\r"'"'"'' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-  fi
   printf '%s' "$effective"
 }
 

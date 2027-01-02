@@ -1,41 +1,59 @@
-# DEPLOY PRODUCCIÓN PAO BARZALLO (preparado, NO ejecutar sin autorización)
+# DEPLOY PRODUCCIÓN PAO BARZALLO — repositorio independiente, NO ejecutar sin autorización
 
 **Fecha:** 2026-01-02  
-**Dominios:** web `https://www.paobarzallo.com` (apex `paobarzallo.com` redirige a www); panel `https://commerce.unyxsolutions.com`; API `https://api.commerce.unyxsolutions.com`.  
-**Restricción:** no desplegar ni modificar VPS/DNS/Traefik desde este entorno. No usar credenciales de DEV. No habilitar pagos/correo reales sin autorización.
+**Repositorio Pao:** `https://github.com/UNYX-SOLUTIONS/pao-barzallo.git`, rama `main`.  
+**Directorio VPS:** `/docker/pao-barzallo-prod`.  
+**Dominios:** `https://www.paobarzallo.com` (apex `paobarzallo.com` redirige a www); Commerce panel `https://commerce.unyxsolutions.com`; API `https://api.commerce.unyxsolutions.com`. Mantener intacto `pbarzallo.unyxsolutions.com`. No desplegar ni tocar DNS/Traefik/VPS desde este entorno.
 
-## 1. Independencia respecto a DEV y a la web existente
-- Proyecto Compose: `pao-barzallo-prod` (`docker-compose.production.yml`), contenedores `pao-barzallo-prod-frontend`/`pao-barzallo-prod-bff`, imágenes `unyx-pao-barzallo-prod-*`, red interna `pao-barzallo-prod-internal` (subred `172.31.0.0/24`), routers Traefik `pao-barzallo-prod`/`pao-barzallo-prod-apex` y servicio `pao-barzallo-prod`. No colisiona con DEV (`pao-barzallo-dev`, subnet `172.30.0.0/24`, dominio dev) ni con `pbarzallo.unyxsolutions.com`.
-- BFF sin puertos publicados; sólo frontend en red `traefik` externa. DNS/Traefik global los configura el administrador en ventana autorizada.
-- Base de datos, credenciales Storefront, proyecto UNYX Storage/R2, respaldos y SMTP deben ser **independientes** de DEV. No copiar compradores, pedidos de prueba, pagos Sandbox, credenciales ni tokens.
-- `DEPLOY_PRODUCTION_PAO.md` no se ejecutó; el script `deploy-production.sh` exige `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`.
+## 1. Independencia respecto a DEV y al demo
+- Proyecto Compose `pao-barzallo-prod` (`docker-compose.production.yml`), contenedores `pao-barzallo-prod-frontend`/`pao-barzallo-prod-bff`, imágenes `unyx-pao-barzallo-prod-*`, red privada `172.31.0.0/24`, routers Traefik `pao-barzallo-prod`/`pao-barzallo-prod-apex`, servicio `pao-barzallo-prod`. No colisiona con DEV (`pao-barzallo-dev`, `/docker/pao-barzallo-dev`, `172.30.0.0/24`, `dev.pbarzallo...`) ni con Commerce (`unyx-commerce-*`).
+- BFF sin puertos publicados; solo frontend en red externa `traefik`. Actualizar Commerce (`deploy.sh`) no reinicia Pao; actualizar Pao no reinicia Commerce.
+- Base de datos, credenciales Storefront, proyecto UNYX Storage/R2, respaldos y SMTP **independientes de DEV**. No copiar compradores, pedidos de prueba, pagos Sandbox, credenciales ni tokens, ni contenido no aprobado.
+- El repo Pao es autónomo: frontend raíz + `server/` propio; contextos Docker `./server` y `.`; sin dependencias de `unyx_commerce`.
+- `deploy-production.sh` exige `--confirm-production` o `ALLOW_PRODUCTION_DEPLOY=APPLY`.
 
-## 2. Configuración
-1. Directorio VPS sugerido: `/docker/pao-barzallo-prod`, rama `main`.
-2. Copiar `.env.production.example` → `.env.production` (chmod 600) y completar manualmente:
-   - `PRODUCTION_DOMAIN=www.paobarzallo.com`, `PRODUCTION_APEX_DOMAIN=paobarzallo.com`, `TRAEFIK_NETWORK` real.
-   - `UNYX_COMMERCE_API_URL=https://api.commerce.unyxsolutions.com`, `UNYX_COMMERCE_SITE_KEY=pao-barzallo`, `UNYX_STOREFRONT_KEY` (credencial productiva independiente), `STOREFRONT_PUBLIC_URL=https://www.paobarzallo.com`.
-   - `BFF_SESSION_SECRET` generado con `openssl rand -hex 32` y guardado en gestor de secretos.
-   - `BFF_TRUST_PROXY=172.31.0.0/24` (coincide con `PAO_PROD_INTERNAL_SUBNET`); no usar `true`.
-3. En Commerce producción: crear/configurar sitio `pao-barzallo`, módulos necesarios (CMS, CATALOG, PAYMENTS, BUYER_MANAGEMENT, BOOKINGS), UNYX Storage/R2 propio, SMTP real y proveedor de pago reales sólo con autorización; plantillas/identidad Pao; categorías/productos publicados.
+## 2. Configuración inicial
+```bash
+cd /docker
+git clone --branch main https://github.com/UNYX-SOLUTIONS/pao-barzallo.git pao-barzallo-prod
+cd /docker/pao-barzallo-prod
+cp .env.production.example .env.production
+chmod 600 .env.production
+```
+Completar manualmente en `.env.production`:
+- `PRODUCTION_DOMAIN=www.paobarzallo.com`, `PRODUCTION_APEX_DOMAIN=paobarzallo.com`, `TRAEFIK_NETWORK=<red real>`, `TRAEFIK_ENTRYPOINT=websecure`, `TRAEFIK_CERTRESOLVER=letsencrypt`.
+- `PAO_PROD_INTERNAL_SUBNET=172.31.0.0/24`; `BFF_TRUST_PROXY=172.31.0.0/24` (no usar `true`).
+- `UNYX_COMMERCE_API_URL=https://api.commerce.unyxsolutions.com`, `UNYX_COMMERCE_SITE_KEY=pao-barzallo`, `UNYX_STOREFRONT_KEY=<credencial productiva independiente>`, `STOREFRONT_PUBLIC_URL=https://www.paobarzallo.com`.
+- `BFF_SESSION_SECRET=$(openssl rand -hex 32)` (generar y guardar en gestor de secretos).
+- `PRODUCTION_IMAGE_TAG` se deriva del commit si está vacío/local.
+- En Commerce producción: sitio `pao-barzallo`, módulos CMS/CATALOG/PAYMENTS/BUYER_MANAGEMENT/BOOKINGS, UNYX Storage/R2 propio, SMTP real y proveedor de pago reales solo con autorización; productos/categorías publicados; contenido comercial aprobado transferido sin datos de prueba.
 
-## 3. Despliegue (después de autorización)
+## 3. Despliegue (solo tras autorización)
 ```bash
 cd /docker/pao-barzallo-prod
-git pull --ff-only
 bash deploy-production.sh --check
 bash deploy-production.sh --confirm-production
 bash deploy-production.sh --status
 ```
-El script valida env sin imprimir secretos, Compose (`config --quiet`), Docker, red Traefik, DNS, construye imágenes versionadas por commit/tag, levanta servicios, espera healthchecks, valida `/ready` autenticado y HTTPS, guarda logs sin secretos en `.deploy-pao/production/logs/`, lock `flock` e idempotencia (no-op si misma versión healthy). Rollback automático a imagen anterior si falla arranque/verificación (si existe); rollback manual: `PRODUCTION_IMAGE_TAG=<tag-anterior> docker compose -f docker-compose.production.yml --env-file .env.production up -d --no-build` (sin borrar volúmenes).
+El script valida env sin secretos, Compose (`config --quiet`), Docker, red Traefik, DNS, capacidad (RAM≥512 MB/disco≥4 GB configurables), `flock` por entorno + lock de build, construye secuencialmente BFF/frontend versionados, healthchecks, `/ready` autenticado, HTTPS, registra `.deployed-version`/`.deploy-pao/production/last.env`, logs sin secretos y rollback a imagen anterior si falla arranque/verificación. No modifica `pbarzallo.unyxsolutions.com` ni Commerce.
 
 ## 4. Verificación post-despliegue
-- `https://www.paobarzallo.com/healthz`, `/api/storefront/site`, redirect 301/308 desde `https://paobarzallo.com` a `https://www.paobarzallo.com`.
-- 4 flujos: catálogo→compra digital Sandbox/producción controlada→descarga; asesoría→hold→checkout→pago→confirmación; cuenta/login/recuperación; correos reales autorizados.
-- Confirmar `/ready` OK, cookies `Secure`, CSRF activo, logs sin secretos, headers de seguridad, certificados TLS, no exposición de BFF.
+- `https://www.paobarzallo.com/healthz`, `/api/storefront/site`, redirección `https://paobarzallo.com` → `https://www.paobarzallo.com`.
+- Flujos: catálogo→compra digital→pago/pago confirmado→download grant→correo real autorizado→descarga; asesoría→hold→checkout→pago→confirmación/ICS; cuenta/recuperación; sesiones con cookies `Secure`, CSRF, logs sin secretos, headers de seguridad, BFF no expuesto.
+- Validar recursos VPS (`docker stats`, memoria host) con DEV+PROD concurrentes.
 
-## 5. Recursos y riesgos
-- Pao BFF 256 MB/0.75 CPU + frontend 128 MB/0.5 CPU por entorno (DEV+PROD ≈ 768 MB RAM/2.5 CPU sólo Pao). Sumar Commerce DEV/PROD, PostgreSQL, Storage/worker, Traefik y otros proyectos del VPS. **Capacidad de 7.8 GiB sin swap no está validada con PROD concurrently**; medir `docker stats` y memoria del host antes de producción; considerar swap/redimensionamiento si fuese necesario (decisión del administrador).
-- Sesiones BFF en memoria (se pierden al reiniciar el contenedor → re-login; carritos invitados se pierden). Aceptable MVP; evaluar Redis/SQLite persistente si se requiere alta disponibilidad.
-- No copiar contenido de staging sin revisión: transferir únicamente contenido comercial aprobado (productos/categorías/imágenes/páginas/plantillas) mediante export/import controlado o carga administrativa; nunca datos personales/pedidos/credenciales.
-- Pasarela real de Pao no definida; no asumir Datafast. Auditar proveedores en Commerce y obtener aprobación antes de integrar producción.
+## 5. Rollback
+- Automático por script si falla arranque/verificación y existe imagen anterior.
+- Manual:
+```bash
+cd /docker/pao-barzallo-prod
+PRODUCTION_IMAGE_TAG=<tag-anterior> docker compose -f docker-compose.production.yml --env-file .env.production up -d --no-build
+```
+- Retirar solo proyecto prod: `docker compose -f docker-compose.production.yml --env-file .env.production down` (sin `-v`); no afecta DEV, Commerce ni `pbarzallo.unyxsolutions.com`.
+- Nunca borrar volúmenes, DB, credenciales ni restaurar datos automáticamente.
+
+## 6. Recursos y riesgos
+- VPS observado: 7.8 GiB RAM (~4.9 GiB disponible), 2 vCPU, 0 swap, 57 GB disco; subredes ocupadas Traefik 172.16.15.0/24, Commerce back 172.16.20.0/24, front 172.16.21.0/24, Storage back 172.16.18.0/24, front 172.16.19.0/24; 172.30/172.31 no ocupadas.
+- Pao BFF 256 MB/0.75 CPU + frontend 128 MB/0.5 CPU por entorno (DEV+PROD ≈ 768 MB/2.5 CPU) más Commerce/DB/worker/Storage/Traefik; validar capacidad real antes de producción; no modificar swap/servidor desde esta fase. Builds secuenciales con lock por directorio; coordinar ventanas de build si DEV y PROD coexisten.
+- Sesiones BFF en memoria (reinicio = re-login/carrito invitado perdido); evaluar almacén persistente si se requiere HA.
+- Proveedor de pago real no seleccionado (no asumir Datafast); correos reales solo tras configuración/autorización SMTP/SPF/DKIM/DMARC.

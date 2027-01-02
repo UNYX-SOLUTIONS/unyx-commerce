@@ -99,6 +99,21 @@ if [ "${1:-}" = "compose" ]; then
         [ "$svc" = "worker" ] && svc="backend"
         tag="${MOCK_COMPOSE_EFFECTIVE_TAG:-${UNYX_COMMERCE_IMAGE_TAG:-}}"
         echo "${INSTANCE_NAME:-unyx-commerce}-${svc}:${tag}"
+        exit 0
+      fi
+      if [ "${1:-}" = "backend" ]; then
+        tag="${MOCK_COMPOSE_EFFECTIVE_TAG:-${UNYX_COMMERCE_IMAGE_TAG:-}}"
+        # Orden con postgres/frontend antes de backend para regresión INC-18.
+        echo "name: ${INSTANCE_NAME:-unyx-commerce}"
+        echo "services:"
+        echo "  postgres:"
+        echo "    image: postgres:16-alpine"
+        echo "  frontend:"
+        echo "    image: ${INSTANCE_NAME:-unyx-commerce}-frontend:${tag}"
+        echo "  backend:"
+        echo "    image: ${MOCK_COMPOSE_BACKEND_IMAGE:-${INSTANCE_NAME:-unyx-commerce}-backend:${tag}}"
+        echo "  worker:"
+        echo "    image: ${INSTANCE_NAME:-unyx-commerce}-backend:${tag}"
       fi
       exit 0 ;;
     build)
@@ -409,7 +424,7 @@ EOF
   export HEALTH_TIMEOUT_SECONDS=0 HEALTH_POLL_SECONDS=1 DB_HEALTH_TIMEOUT_SECONDS=0
   export EXTERNAL_CHECK_RETRIES=1 EXTERNAL_RETRY_SECONDS=0 EXTERNAL_CHECK_TIMEOUT_SECONDS=2
   export ROLLBACK_HEALTH_TIMEOUT_SECONDS=0
-  unset MOCK_FLOCK_FAIL FAIL_BUILD_BACKEND FAIL_BUILD_FRONTEND FAIL_UP FAIL_MIGRATE_DEPLOY MIGRATE_CONN_ERROR MIGRATE_DRIFT NEW_UNHEALTHY FAIL_BACKUP_DUMP FAIL_BACKUP_TAR FAIL_VERIFY_CATALOG FAIL_VERIFY_TAR FAIL_INTERNAL_HEALTH FAIL_WORKER_HEALTH MOCK_FAIL_EXTERNAL MOCK_MISSING_NETWORK MOCK_MISSING_VOLUME MOCK_MISSING_CONTAINER MOCK_FAIL_OLD_COMPOSE MOCK_CUSTOM_MIGRATIONS MOCK_DEPLOY_PARTIAL MOCK_DB_UNREACHABLE MOCK_DB_NO_TABLE MOCK_COMPOSE_EFFECTIVE_TAG MOCK_IMAGE_INVENTORY_FAIL MIGRATION_IMAGE_TAG UNYX_COMMERCE_IMAGE_TAG || true
+  unset MOCK_FLOCK_FAIL FAIL_BUILD_BACKEND FAIL_BUILD_FRONTEND FAIL_UP FAIL_MIGRATE_DEPLOY MIGRATE_CONN_ERROR MIGRATE_DRIFT NEW_UNHEALTHY FAIL_BACKUP_DUMP FAIL_BACKUP_TAR FAIL_VERIFY_CATALOG FAIL_VERIFY_TAR FAIL_INTERNAL_HEALTH FAIL_WORKER_HEALTH MOCK_FAIL_EXTERNAL MOCK_MISSING_NETWORK MOCK_MISSING_VOLUME MOCK_MISSING_CONTAINER MOCK_FAIL_OLD_COMPOSE MOCK_CUSTOM_MIGRATIONS MOCK_DEPLOY_PARTIAL MOCK_DB_UNREACHABLE MOCK_DB_NO_TABLE MOCK_COMPOSE_EFFECTIVE_TAG MOCK_COMPOSE_BACKEND_IMAGE MOCK_IMAGE_INVENTORY_FAIL MIGRATION_IMAGE_TAG UNYX_COMMERCE_IMAGE_TAG || true
   export MIGRATE_PENDING=1
   printf 'healthy\n' > "$MOCK_STATE_DIR/health_unyx-commerce-db"
   printf 'healthy\n' > "$MOCK_STATE_DIR/health_unyx-commerce-backend"
@@ -427,7 +442,7 @@ export_test_flags() {
   export MOCK_MISSING_NETWORK MOCK_MISSING_VOLUME MOCK_MISSING_CONTAINER MOCK_FAIL_OLD_COMPOSE
   export ALLOW_PRODUCTION_DEPLOY
   export MOCK_CUSTOM_MIGRATIONS MOCK_DEPLOY_PARTIAL MOCK_DB_UNREACHABLE MOCK_DB_NO_TABLE
-  export MOCK_COMPOSE_EFFECTIVE_TAG MOCK_IMAGE_INVENTORY_FAIL MIGRATION_IMAGE_TAG UNYX_COMMERCE_IMAGE_TAG
+  export MOCK_COMPOSE_EFFECTIVE_TAG MOCK_COMPOSE_BACKEND_IMAGE MOCK_IMAGE_INVENTORY_FAIL MIGRATION_IMAGE_TAG UNYX_COMMERCE_IMAGE_TAG
 }
 
 run_cmd() {
@@ -1179,6 +1194,59 @@ EOF
   assert_eq "$(backup_count)" "0" "no backup"
 }
 
+test_inc18_diagnostics_reads_backend_image_not_first_compose_image() {
+  setup_case
+  MOCK_CUSTOM_MIGRATIONS=1
+  cat > "$PROJECT_DIR/.deployed-version" <<EOF
+deployed_at_utc=2027-01-01T00:00:00Z
+commit=target123
+branch=main
+image_tag=rel-deployed-16
+app_env=staging
+instance=unyx-commerce
+EOF
+  printf 'rel-deployed-16\n' > "$MOCK_STATE_DIR/running_tag"
+  set_image_inventory "unyx-commerce-backend:rel-deployed-16" "$REPO_MIGRATIONS_FILE"
+  db_rows_from_inventory "$REPO_MIGRATIONS_FILE" "$MOCK_STATE_DIR/db_migrations.txt"
+  run_cmd --check
+  assert_eq "$CMD_RC" "0" "check exit"
+  assert_contains "$CMD_OUTPUT" "Imagen efectiva Compose (backend): unyx-commerce-backend:rel-deployed-16"
+  assert_not_contains "$CMD_OUTPUT" "Imagen efectiva Compose (backend): postgres:16-alpine" "must ignore postgres image from first service"
+  assert_contains "$CMD_OUTPUT" "Estado de consistencia: CONSISTENT"
+}
+
+test_inc18_diagnostics_detects_real_backend_image_mismatch() {
+  setup_case
+  MOCK_CUSTOM_MIGRATIONS=1
+  MOCK_COMPOSE_BACKEND_IMAGE="postgres:16-alpine"
+  cat > "$PROJECT_DIR/.deployed-version" <<EOF
+deployed_at_utc=2027-01-01T00:00:00Z
+commit=target123
+branch=main
+image_tag=rel-deployed-16
+app_env=staging
+instance=unyx-commerce
+EOF
+  printf 'rel-deployed-16\n' > "$MOCK_STATE_DIR/running_tag"
+  set_image_inventory "unyx-commerce-backend:rel-deployed-16" "$REPO_MIGRATIONS_FILE"
+  db_rows_from_inventory "$REPO_MIGRATIONS_FILE" "$MOCK_STATE_DIR/db_migrations.txt"
+  run_cmd --check
+  assert_eq "$CMD_RC" "0" "check exit"
+  assert_contains "$CMD_OUTPUT" "Imagen efectiva Compose (backend): postgres:16-alpine"
+  assert_contains "$CMD_OUTPUT" "Estado de consistencia: IMAGE_MISMATCH"
+}
+
+test_inc18_migration_aborts_on_wrong_backend_image() {
+  setup_case
+  MOCK_COMPOSE_BACKEND_IMAGE="postgres:16-alpine"
+  run_migrate
+  assert_true "wrong backend image must fail" test "$CMD_RC" -ne 0
+  assert_contains "$CMD_OUTPUT" "no coincide con la imagen objetivo"
+  assert_contains "$CMD_OUTPUT" "postgres:16-alpine"
+  assert_true "must not run migrate status" bash -c "! grep -q 'migrate-status' '$MOCK_STATE_DIR/docker.log'"
+  assert_true "must not deploy" bash -c "! grep -q 'migrate-deploy' '$MOCK_STATE_DIR/docker.log'"
+}
+
 # ------------------------------- Runner --------------------------------------
 run_test test_help
 run_test test_check_no_modify
@@ -1218,6 +1286,9 @@ run_test test_postgres_unreachable_aborts
 run_test test_divergent_history_checksum_aborts
 run_test test_status_and_check_migration_diagnostics
 run_test test_diagnostics_missing_target_image_reports_unverified
+run_test test_inc18_diagnostics_reads_backend_image_not_first_compose_image
+run_test test_inc18_diagnostics_detects_real_backend_image_mismatch
+run_test test_inc18_migration_aborts_on_wrong_backend_image
 
 echo ""
 echo "Deploy script tests: $PASS_COUNT passed, $FAIL_COUNT failed"

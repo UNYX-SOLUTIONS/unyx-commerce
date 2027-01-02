@@ -5,6 +5,16 @@
 
 ## Estado por bloque
 
+### 10B rectificada — Pao Barzallo independiente (2026-01-02)
+- [x] Decisión definitiva: Headless Commerce; se cancela centralización en `unyx_commerce`. Pao en `D:\Trabajos\_UNYX\luxviajes\pao-barzallo` (repo `https://github.com/UNYX-SOLUTIONS/pao-barzallo.git`, rama `main`), frontend en raíz + BFF propio en `server/`; `assets/` conservado sin cambios; `demos_unyx` intacto (`de3b9d5`).
+- [x] Contenido de `paola_luxviajes_demo/` movido a la raíz; descartados `dist` y estado `.deploy-pao` antiguo; sin secretos ni `.env` reales; `node_modules` ignorado; archivos legacy del demo estático retirado del repo nuevo (demo original intacto).
+- [x] Mejoras de centralización recuperadas en Pao: `check_capacity` (RAM/disco configurable), lock global de build, `.deployed-version`, `last.env` con `STOREFRONT`, `.gitignore` de `.deployed-version`; compose con contextos `./server` y `.`; BFF conserva código Fase 10A (`@unyx/storefront-bff`), sin SDK/paquete separado.
+- [x] Commerce limpiado selectivamente: retirados `storefronts/pao-barzallo`, `packages/storefront-bff`, `deploy-storefront.sh`, manifiesto/contrato y docs de centralización; `.gitignore` y `pnpm-lock.yaml` restaurados; Fase 10A consolidada y componentes preexistentes conservados.
+- [x] INC-18 conservado: imagen efectiva backend por servicio (`docker compose config backend` + parser); `deploy.sh`, `_migrations.sh` y pruebas de regresión; suite completa de scripts ejecutada (**41 passed, 0 failed**).
+- [x] Validación Pao independiente: `pnpm install --frozen-lockfile` frontend y BFF; type-check/build frontend y BFF; tests frontend/raíz **57/57** (incluye BFF **34/34**); compose DEV/PROD `config --quiet`; `bash -n`; contextos Docker locales; bundle sin `x-storefront-key`/`UNYX_STOREFRONT_KEY`/`BFF_SESSION_SECRET`/`unyx_sf_`; sin referencias de rutas a `unyx_commerce`/`demos_unyx`/central.
+- [x] Infraestructura definitiva documentada: DEV `/docker/pao-barzallo-dev`, `dev.pbarzallo.unyxsolutions.com`, API DEV; PROD `/docker/pao-barzallo-prod`, `www.paobarzallo.com`, API PROD; subredes 172.30.0.0/24 y 172.31.0.0/24 libres; VPS 7.8 GiB RAM/~4.9 libre, 2 vCPU, 0 swap, 57 GB disco.
+- [ ] Despliegue/validación real en VPS (Docker/PostgreSQL/Storage/SMTP/Playwright), pendiente y fuera de este entorno; no se conectó al VPS ni se tocó DNS/Traefik/pagos/demo.
+
 ### 10A — MVP comercial Pao Barzallo
 - [x] BFF ampliado con sesiones server-side, cookies HttpOnly/Secure/SameSite=Lax, CSRF+Origin y tokens opacos solo en sesión BFF.
 - [x] Flujos BFF explícitos: auth comprador (registro/login/recover/reset/verify/logout), cuenta/perfil/password, carrito completo, checkout, pedidos, pagos Sandbox (métodos/crear/consultar/simular), descargas de comprador (token server-side + streaming), reservas/servicios/availability/holds/checkout/confirmación/mine/reschedule/cancel/ICS.

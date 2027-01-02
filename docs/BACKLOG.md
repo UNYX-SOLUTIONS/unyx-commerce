@@ -1,7 +1,17 @@
 ﻿# Backlog de UNYX Commerce
 
-Actualizado: 2026-01-02 (Fase 10A consolidada — MVP comercial Pao Barzallo, DEV/PROD preparado).
-Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.23.md`, `docs/PLAN_LANZAMIENTO_PAO_BARZALLO.md`, `docs/PROGRESO_LANZAMIENTO_PAO.md` y `docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`.
+Actualizado: 2026-01-02 (Fase 10B rectificada — Pao Barzallo independiente; Commerce como motor headless).
+Referencia funcional: `docs/UNYX_Commerce_Documento_Maestro_v0.24.md`, `docs/FASE10B_RECTIFICACION_PAO_INDEPENDIENTE.md`, `docs/PROGRESO_LANZAMIENTO_PAO.md`, `docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md`.
+
+## Fase 10B rectificada — Pao independiente y limpieza selectiva de Commerce (2026-01-02)
+
+- [x] Decisión definitiva: Headless Commerce con repositorios/despliegues independientes. Se cancela la centralización de Storefronts dentro de `unyx_commerce`; Pao Barzallo vive en `D:\Trabajos\_UNYX\luxviajes\pao-barzallo` (repo `UNYX-SOLUTIONS/pao-barzallo`, rama `main`).
+- [x] Pao normalizado: contenido de `paola_luxviajes_demo/` movido a la raíz (frontend, `server/` BFF propio, `scripts/`, Dockerfiles, compose DEV/PROD, Nginx, lockfiles, env examples, `docs/`); `assets/` conservado sin cambios; sin `node_modules`/`dist`/`.deploy-pao`/`.env` reales versionados (artefactos antiguos respaldados y descartados).
+- [x] Mejoras recuperadas de la centralización en Pao: `scripts/deploy-common.sh` con `check_capacity`, lock global de build, `.deployed-version` y `last.env` con `STOREFRONT`; `.gitignore` de `.deployed-version`; compose con contextos locales `./server` y `.`; BFF mantiene código Fase 10A (`@unyx/storefront-bff`) sin SDK ni paquete separado.
+- [x] Commerce limpiado selectivamente: retirados `storefronts/pao-barzallo`, `packages/storefront-bff`, `deploy-storefront.sh`, `storefront.manifest.json`, docs/contrato de centralización y la línea `.deploy-pao/` de `.gitignore`; lockfile raíz restaurado sin el paquete retirado. Se conserva la Fase 10A consolidada y todo paquete/configuración preexistente.
+- [x] INC-18 conservado y completado: imagen efectiva de Compose del backend resuelta por servicio (`docker compose config backend` + parser por sección), no por la primera imagen global (`postgres`); aplicado en `deploy.sh` y `_migrations.sh`; 3 pruebas de regresión nuevas y suite completa de scripts de despliegue ejecutada.
+- [x] Validaciones Pao independiente: instalación congelada frontend y BFF, type-check, tests (frontend/raíz 57/57 incluyendo BFF; BFF 34/34), build frontend/BFF, compose DEV/PROD `config --quiet`, `bash -n`, contextos locales, escaneo de bundle sin secretos y sin referencias cruzadas a otros repositorios. `demos_unyx` intacto (`de3b9d5`).
+- [x] Documentación actualizada: guías DEV/PROD independientes (`/docker/pao-barzallo-dev`, `/docker/pao-barzallo-prod`), reporte de rectificación, maestro v0.24, progreso/plan/matriz INC-01..18. Validación Docker/VPS real no ejecutada localmente.
 
 ## Fase 10A consolidada — MVP comercial Pao (implementado local, sin desplegar) (2026-01-02)
 
