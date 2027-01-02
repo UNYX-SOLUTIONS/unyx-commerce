@@ -15,7 +15,7 @@ Workspace.
 - [Fase 10C — correcciones derivadas de la validación real en staging](docs/FASE10C_CORRECCIONES_STAGING.md)
 - [Fase 10B — rectificación: Pao Barzallo independiente y limpieza selectiva de Commerce](docs/FASE10B_RECTIFICACION_PAO_INDEPENDIENTE.md)
 - [Plan de lanzamiento Pao Barzallo (Fase 10A consolidada)](docs/PLAN_LANZAMIENTO_PAO_BARZALLO.md)
-- [Matriz de incidencias Pao/Commerce INC-01..24](docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md)
+- [Matriz de incidencias Pao/Commerce INC-01..25](docs/MATRIZ_INCIDENCIAS_PAO_COMMERCE.md)
 - [Validación MVP Pao](docs/VALIDACION_MVP_PAO.md)
 - [Progreso lanzamiento Pao](docs/PROGRESO_LANZAMIENTO_PAO.md)
 - [Despliegue producción Pao (preparado)](docs/DEPLOY_PRODUCTION_PAO.md)

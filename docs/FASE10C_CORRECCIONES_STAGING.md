@@ -77,8 +77,8 @@
 | Commerce | Suite scripts despliegue | 41/41 (sin cambios en 10C; INC-18 cerrada) |
 | Pao | Type-check frontend / BFF | OK |
 | Pao | Build frontend / BFF | OK |
-| Pao | Tests raíz (frontend + BFF) | **71/71** (10 archivos) |
-| Pao | Tests BFF (`server`) | **38/38** |
+| Pao | Tests raíz (frontend + BFF) | **83/83** (12 archivos; incluye integración Nginx+BFF) |
+| Pao | Tests BFF (`server`) | **47/47** |
 | Pao | Tests scripts despliegue (`pnpm test:deploy`) | **10/10** |
 | Pao | Compose DEV y PROD `config --quiet` con env ficticio | exit 0 ambos |
 | Pao | Bundle scan secretos (`dist/assets/*.js`) | 0 coincidencias |
@@ -127,3 +127,14 @@ bash deploy-production.sh --confirm-production
 bash deploy-production.sh --status
 ```
 Verificación sugerida tras desplegar Commerce/Pao DEV: headers `X-Robots-Tag`, `/robots.txt`, `/sitemap.xml` 404, `/api/storefront/site` indexable=false/canonical DEV, CORP cross-origin en `/api/uploads/...` desde navegador, Shop operativo sin página CMS `shop` publicada, y `Shop` con errores 401/403/500 visibles (no confundidos con 404).
+
+## 12. INC-25 — Compra como invitado bloqueada por HTTP 403 (P0, integrado en 10C)
+**Causa raíz confirmada en VPS:** Nginx devolvía 403 antes del BFF por `limit_except GET { deny all; }` en `location /api/storefront/` (heredado de Fase 10A.2, cuando el BFF era solo lectura), tanto en `nginx.staging.conf` como en `nginx.production.conf`. Evidencia real: `access forbidden by rule, request: "POST /api/storefront/cart/items HTTP/1.1"`. Se auditó sesión anónima (GET `/session` + cookies), CSRF/Origin, cliente HTTP, credencial Storefront, middleware de carrito/checkout, asociación y rotación: el fallo no estaba en el BFF ni en Commerce; la comunicación autenticada ya funcionaba. Hallazgos adicionales: Nginx sustituía `X-Forwarded-Proto` de Traefik por `$scheme` interno (http) y usaba timeouts de 30s para proxy; el BFF no creaba carrito en un POST directo sin GET `/cart` previo; el frontend no ofrecía confirmación/badge de contador ni evitaba dobles clics; había referencias técnicas a UNYX Commerce en fichas.
+
+**Corrección:**
+- **Nginx DEV/PROD (paridad):** allowlist exacta de métodos del inventario BFF (`GET HEAD POST PATCH DELETE OPTIONS`) con `deny all` para el resto (PUT/TRACE/CONNECT bloqueados); solo se modifica `location /api/storefront/`. Se añade `map $http_x_forwarded_proto $pao_forwarded_proto` (acepta https/http del proxy confiable, fallback `$scheme`) y `proxy_set_header X-Forwarded-Proto $pao_forwarded_proto`; `proxy_read_timeout/proxy_send_timeout/send_timeout` 300s y `proxy_buffering off` para descargas digitales hasta 100 MB. Se conservan rutas explícitas del BFF, CSRF, Origin, cookies HttpOnly/Secure/SameSite y aislamiento multitenant.
+- **BFF Pao:** `POST /api/storefront/cart/items` crea carrito anónimo server-side si la sesión aún no tiene `cartToken` (el token sigue solo en la sesión BFF; nunca vuelve al navegador). No se modifica el motor comercial de Commerce. Se mantiene el merge del carrito invitado en login y la rotación de sesión; el frontend refresca el carrito tras login.
+- **Frontend Pao:** confirmación visible global (`role=status`) y badge inmediato del contador en header; botones de agregar/comprar deshabilitados durante la operación y bloqueo por ref contra solicitudes duplicadas; mensajes comprensibles mediante `cartFeedback.ts` (sin filtrar marcas/errores técnicos); reintento único de CSRF tras rotación de sesión; `PaoEcosystemProvider` refresca carrito tras login; se eliminaron referencias visibles a UNYX Commerce en ProductPage/ShopPage/AdvisoryPage/checkout; no se rediseñó la página. La confirmación de pago existente sigue verificándose server-side con webhook/token de pedido en sesión, no por redirección del navegador.
+
+**Pruebas añadidas:** `server/tests/nginxBff.integration.test.ts` (9) parsea los dos `nginx.*.conf`, asserta paridad/allowlist/XFP/timeouts y ejecuta un proxy local que aplica esa política delante del BFF real y un mock Commerce stateful: GET catálogo, POST carrito anónimo directo, PATCH/DELETE, checkout invitado, Sandbox aprobado/rechazado/pendiente, registro/verificación/login con carrito conservado y nueva compra de comprador existente, rechazo CSRF/Origin/métodos/rutas no soportadas, reservas, descarga digital GET/POST y aislamiento de carritos/compradores/tenant. Se ejecutó localmente (`pnpm --dir server test` 47/47; `pnpm test` 83/83). **Limitación local:** no hay binario Nginx ni daemon Docker; la prueba atraviesa la política Nginx parseada y el BFF real mediante proxy de integración, pero `nginx -t` y el tráfico real por Traefik deben validarse en VPS/CI con Nginx real antes del despliegue.
+

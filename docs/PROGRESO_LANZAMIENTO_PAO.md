@@ -6,6 +6,7 @@
 ## Estado por bloque
 
 ### 10C — Correcciones de validación real en staging (2026-01-02)
+- [x] **INC-25 (integrado):** HTTP 403 de carrito invitado causado por Nginx `limit_except GET` (DEV/PROD); allowlist exacta de métodos BFF, `X-Forwarded-Proto` preservado de Traefik, timeouts de proxy/streaming 300s, carrito anónimo creado en POST directo del BFF, UX de confirmación/badge/errores/duplicados y pruebas de integración Nginx-config+proxy+BFF real; `pnpm test` Pao **83/83**, BFF **47/47**. Pendiente `nginx -t` y validación real en VPS.
 - [x] **INC-16:** CORP solo cross-origin para multimedia pública (`publicUploadsRouter`) manteniendo `same-origin` en privados/errores/admin y descarga digital; validación de segmentos/scope; pruebas `publicMediaCorp.test.ts` 6/6.
 - [x] **INC-20/21:** DEV noindex independiente del CMS en Commerce/BFF/Nginx/frontend; PROD conserva SEO publicado y canonical `https://www.paobarzallo.com`; robots.txt restrictivo DEV, sin sitemap DEV; contrato identidad/menús en `Pao/docs/CONTRATO_IDENTIDAD_CMS.md` y consumo de favicon/logo/menús/SEO sin rediseño.
 - [x] **INC-19/22:** Pao `deploy-common.sh` con reintentos HTTPS (180s configurable), clasificación TLS transitoria/permanente, sin curl inseguro, primer despliegue explícito, rollback con tag previo; reconciliación atómica de registros sin rebuild/reinicio ni fechas/versiones inventadas; verificación de proyecto/imágenes/health/ready/HTTPS/registros antes de no-op; pruebas `deploy-common.test.sh` 10/10.

@@ -11,6 +11,7 @@
 - INC-18 corregido en Commerce (resolución de imagen efectiva por servicio backend). Detalle en `PROGRESO_LANZAMIENTO_PAO.md` y `FASE10B_RECTIFICACION_PAO_INDEPENDIENTE.md`; guías en `DEPLOY_STAGING_PAO.md` y `DEPLOY_PRODUCTION_PAO.md`.
 
 ## Fase 10C — correcciones de staging (2026-01-02)
+- INC-25 (integrado): carrito invitado HTTP 403 por Nginx `limit_except GET`; allowlist exacta de métodos BFF en DEV/PROD, X-Forwarded-Proto preservado de Traefik, timeouts 300s para descargas, creación de carrito anónimo en POST directo, UX de confirmación/contador/doble envío/errores y pruebas de integración que atraviesan la política Nginx + BFF real.
 - INC-16: CORP cross-origin solo para multimedia pública; privados/admin conservan same-origin.
 - INC-20/INC-21: DEV noindex no dependiente del CMS, robots.txt restrictivo y sin sitemap; PROD respeta SEO publicado con canonical `https://www.paobarzallo.com`; contrato identidad/menús documentado.
 - INC-19/INC-22: reintentos TLS acotados (180 s configurable) y reconciliación atómica de registros de despliegue sin rebuild/reinicio.

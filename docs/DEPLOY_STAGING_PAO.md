@@ -49,6 +49,11 @@ bash deploy-staging.sh --status
 - Antes de declarar no-op se verifica configuración Compose, labels de proyecto/servicio Docker, imágenes en ejecución, healthchecks, `/ready`, HTTPS y consistencia de `.deployed-version`/`.deploy-pao/staging/last.env`. Si el servicio quedó healthy pero los registros faltan o son inconsistentes, se reconstruyen atómicamente con `RECORD_TYPE=reconciliation` (sin inventar fecha/versión anterior, sin rebuild ni reinicio).
 - Verificar SEO/CORP/Shop en staging: `curl -sSI https://dev.pbarzallo.unyxsolutions.com/` debe incluir `X-Robots-Tag: noindex, nofollow, noarchive`; `/robots.txt` debe responder `Disallow: /`; `/sitemap.xml` debe ser 404; `/api/storefront/site` debe devolver `globals.seo.indexable=false` y canonical DEV; las imágenes `/api/uploads/...` deben responder con `Cross-Origin-Resource-Policy: cross-origin` y cargar desde el navegador. Si la página CMS `shop` no está publicada, `/api/storefront/pages/shop` responde 404 y la tienda debe seguir operando con contenido base.
 
+## 3.2 Verificación Nginx/carrito invitado (INC-25)
+- Antes de desplegar, validar la sintaxis del frontend/Nginx en el VPS (p. ej. `docker compose -f docker-compose.staging.yml --env-file .env.staging run --rm --no-deps pao-barzallo-dev-frontend nginx -t` si la imagen ya está construida, o `nginx -t` dentro del contenedor).
+- `location /api/storefront/` permite solo `GET HEAD POST PATCH DELETE OPTIONS` (PUT/TRACE/CONNECT siguen bloqueados) y conserva `X-Forwarded-Proto=https` de Traefik mediante `$pao_forwarded_proto`; timeouts de proxy/streaming 300s para descargas hasta 100 MB.
+- Verificar tras desplegar: `curl -i -X POST https://dev.pbarzallo.unyxsolutions.com/api/storefront/cart/items ...` con sesión/CSRF/Origin válidos no debe devolver `403 access forbidden by rule`; el flujo del navegador debe mostrar confirmación al agregar, actualizar el contador del header y permitir modificar/eliminar, Comprar ahora, checkout invitado y pago Sandbox. CSRF inválido y Origin no autorizado siguen devolviendo 403 del BFF.
+
 ## 4. Build y arranque
 ```bash
 cd /docker/unyx-storefronts/pao-barzallo/dev

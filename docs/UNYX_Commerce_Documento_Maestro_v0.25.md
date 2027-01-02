@@ -1,7 +1,7 @@
 # UNYX Commerce
 ## Documento maestro de producto, arquitectura y alcance
 
-**Versión:** 0.25 · Fase 10C — correcciones derivadas de la validación real en staging  
+**Versión:** 0.25 · Fase 10C — correcciones derivadas de la validación real en staging (incluye INC-25 compra invitado)  
 **Fecha:** 2026-01-02  
 **Propietario del producto:** UNYX SOLUTIONS S.A.S.  
 **Proyecto piloto:** Pao Barzallo  
@@ -651,7 +651,7 @@ Crear un repositorio nuevo para UNYX Commerce, separado del proyecto React de Pa
 | 0.22 | 2026-01-02 | Fase 10A.2: UNYX Storefront BFF reusable (Fastify/TS) en Pao con `x-storefront-key` server-side, allowlist de rutas, `/health`/`/ready` real, catálogo/CMS/categorías/detalle/relacionados, precios enteros y `offer` del servidor; frontend Pao same-origin `/api/storefront`, sin fallbacks silenciosos en Commerce, modo demo explícito, rutas staging `/` Pao y `/demo` redirect; Docker/Nginx staging independientes; 26 pruebas BFF + 23 frontend; incidencias Commerce verificadas (categoría admin vs público) |
 | 0.23 | 2026-01-02 | Fase 10A consolidada: MVP comercial Pao — BFF sesiones/cookies/CSRF + carrito/checkout/pagos Sandbox/cuenta/descargas streaming/reservas; frontend sin tokens en storage/URL; INC-03/09/10/12/14/17; compra digital y reservas reutilizando Commerce; plantillas Pao; infra DEV/PROD independiente y scripts deploy-staging/deploy-production con rollback; documentación go-live; 34 BFF + 57 Pao tests + nuevas pruebas Commerce |
 | 0.24 | 2026-01-02 | Fase 10B rectificada: arquitectura definitiva Headless Commerce con repositorios independientes; Pao normalizado en `pao-barzallo` (frontend raíz + `server/`), mejoras de deploy recuperadas, Commerce limpiado selectivamente (sin Storefronts/BFF/CLI/manifiesto centrales), INC-18 completado y documentado; validaciones locales Pao y Commerce |
-| 0.25 | 2026-01-02 | Fase 10C: CORP cross-origin restringido a multimedia pública (INC-16); DEV noindex independiente del CMS/robots/sin sitemap y PROD SEO canónico www (INC-20); contrato identidad/menús (INC-21); reintentos TLS 180s + reconciliación atómica de estado (INC-19/22); Shop robusto y página CMS opcional con errores visibles (INC-23/24); INC-18 cerrada en VPS |
+| 0.25 | 2026-01-02 | Fase 10C: CORP cross-origin restringido a multimedia pública (INC-16); DEV noindex independiente del CMS/robots/sin sitemap y PROD SEO canónico www (INC-20); contrato identidad/menús (INC-21); reintentos TLS 180s + reconciliación atómica de estado (INC-19/22); Shop robusto y página CMS opcional con errores visibles (INC-23/24); **INC-25** carrito invitado 403 por Nginx `limit_except GET` corregido con allowlist de métodos BFF, X-Forwarded-Proto preservado de Traefik, timeouts 300s de descarga, carrito anónimo en POST directo, UX de confirmación/badge/errores y pruebas de integración Nginx-config+BFF; INC-18 cerrada en VPS |
 
 Este documento sirve como base viva para el desarrollo. Las decisiones abiertas se convertirán en acuerdos explícitos y cambios versionados; los ejemplos de rutas, datos e infraestructura no representan servicios ya implementados.
 

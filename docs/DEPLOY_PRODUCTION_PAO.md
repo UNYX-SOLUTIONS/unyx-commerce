@@ -33,6 +33,9 @@ Completar manualmente en `.env.production`:
 - PROD respeta `globals.seo.indexable` y contenido SEO publicado; el canonical se normaliza a `https://www.paobarzallo.com` (conservando la ruta) aunque el CMS apunte al apex u otro host. No hay noindex de ambiente en PROD.
 - El deploy reintenta fallos transitorios de TLS con timeout default 180 s (`HTTPS_VERIFY_TIMEOUT_SECONDS`, `HTTPS_VERIFY_INTERVAL_SECONDS`, `HTTPS_PROBE_TIMEOUT_SECONDS`) y reconcilia registros de despliegue atómicamente sin rebuild/reinicio si el runtime es válido pero faltan registros; ver `docs/CONTRATO_IDENTIDAD_CMS.md` de Pao para logo, favicon, menús, footer, sociales y SEO aprobados.
 
+## 2.2 Nginx/carrito invitado (INC-25)
+- Paridad DEV/PROD: `limit_except GET HEAD POST PATCH DELETE OPTIONS { deny all; }` en `/api/storefront/`, `map` de `X-Forwarded-Proto` preservando HTTPS de Traefik, timeouts 300s y `proxy_buffering off` para descargas de hasta 100 MB. Validar `nginx -t` dentro del contenedor frontend productivo antes de habilitar tráfico y repetir el smoke test de carrito anónimo/checkout/pago con credenciales productivas solo cuando esté autorizado.
+
 ## 3. Despliegue (solo tras autorización)
 ```bash
 cd /docker/unyx-storefronts/pao-barzallo/prod
